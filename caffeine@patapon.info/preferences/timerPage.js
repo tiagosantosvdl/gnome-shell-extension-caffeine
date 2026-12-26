@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 /*
    This file is part of Caffeine (gnome-shell-extension-caffeine).
 
@@ -33,6 +34,8 @@ const TIMERS_DURATION = [
     ['20', '40', '75'],
     ['30', '50', '80']
 ];
+const MINUTE = 60;
+const MAX_DURATION = 359940; // = 99 Hours, 59 minutes
 
 export var TimerPage = GObject.registerClass(
 class CaffeineTimerPage extends Adw.PreferencesPage {
@@ -44,6 +47,7 @@ class CaffeineTimerPage extends Adw.PreferencesPage {
         });
         this._settings = settings;
         this._settingsKey = settingsKey;
+        this._isApplyingPreset = false;
 
         // Timer group
         // --------------
@@ -61,7 +65,7 @@ class CaffeineTimerPage extends Adw.PreferencesPage {
         const adjustSliderTimer = new Gtk.Adjustment({
             lower: 0,
             upper: 4,
-            step_increment: 0.1,
+            step_increment: 1,
             page_increment: 1,
             value: durationIndex
         });
@@ -100,24 +104,14 @@ class CaffeineTimerPage extends Adw.PreferencesPage {
         });
 
         // Custom value Adw.spinRow
-        const maxValueSecond = 359940; // = 99 Hours, 99 minutes
         const variantDuration = this._settings.get_value(this._settingsKey.DURATION_TIMER_LIST);
         const durationValues = variantDuration.deepUnpack();
-        this.shortTimerSelector = this.timerSpinRow(_('Short timer'),
-            60,
-            durationValues[0], // Short duration
-            60,
-            maxValueSecond - 60 * 2);
-        this.mediumTimerSelector = this.timerSpinRow(_('Medium timer'),
-            60,
-            durationValues[1], // Medium duration
-            60 * 2,
-            maxValueSecond - 60);
-        this.longTimerSelector = this.timerSpinRow(_('Long timer'),
-            60,
-            durationValues[2], // Long duration
-            60 * 3,
-            maxValueSecond);
+        const [shortValue, mediumValue, longValue] = this._getPreset(durationIndex)
+            .map((preset, index) => durationValues[index] ?? preset);
+        this.shortTimerSelector = this.timerSpinRow(_('Short timer'), shortValue);
+        this.mediumTimerSelector = this.timerSpinRow(_('Medium timer'), mediumValue);
+        this.longTimerSelector = this.timerSpinRow(_('Long timer'), longValue);
+        this._selectors = [this.shortTimerSelector, this.mediumTimerSelector, this.longTimerSelector];
 
         // Enable / Disable Custom value
         this.enableCustomTimerRow = new Adw.SwitchRow({
@@ -134,8 +128,9 @@ class CaffeineTimerPage extends Adw.PreferencesPage {
         this.add(customDurationGroup);
 
         // Init
+        this._showPresetName(durationIndex);
         this._activeCustomvalue();
-        this._updateTimerDuration(durationIndex);
+        this._updateLimits();
         this._updateResetButtonState();
 
         // Bind signals
@@ -143,113 +138,105 @@ class CaffeineTimerPage extends Adw.PreferencesPage {
         this.enableCustomTimerRow.connect('notify::active', (widget) => {
             this._settings.set_boolean(this._settingsKey.USE_CUSTOM_DURATION, widget.get_active());
             this._activeCustomvalue();
-        });
-        this.sliderTimer.connect('change-value',
-            (widget) => this._updateTimerDuration(widget.get_value()));
-        this.resetCustomTimerButton.connect('clicked', () => {
-            this._updateCustomDurationFromIndex(this.sliderTimer.get_value());
-        });
-        this.shortTimerSelector.connect('notify::value', (widget) => {
-            this._updateDurationVarian(widget.get_value(), 0);
-            this._updateResetButtonState();
-            // Control hierarchy of custom duration
-            const shortValue = this.shortTimerSelector.get_value();
-            const mediumValue = this.mediumTimerSelector.get_value();
-            if (shortValue >= mediumValue) {
-                this.mediumTimerSelector.set_value(shortValue + 60);
+            if (!widget.active) {
+                this._applyPreset();
             }
         });
-        this.mediumTimerSelector.connect('notify::value', (widget) => {
-            this._updateDurationVarian(widget.get_value(), 1);
-            this._updateResetButtonState();
-            // Control hierarchy of custom duration
-            const shortValue = this.shortTimerSelector.get_value();
-            const mediumValue = this.mediumTimerSelector.get_value();
-            const longValue = this.longTimerSelector.get_value();
-            if (mediumValue <= shortValue) {
-                this.shortTimerSelector.set_value(mediumValue - 60);
-            }
-            if (mediumValue >= longValue) {
-                this.longTimerSelector.set_value(mediumValue + 60);
-            }
-        });
-        this.longTimerSelector.connect('notify::value', (widget) => {
-            this._updateDurationVarian(widget.get_value(), 2);
-            this._updateResetButtonState();
-            // Control hierarchy of custom duration
-            const mediumValue = this.mediumTimerSelector.get_value();
-            const longValue = this.longTimerSelector.get_value();
-            if (longValue <= mediumValue) {
-                this.mediumTimerSelector.set_value(longValue - 60);
-            }
-        });
+        this.sliderTimer.connect('value-changed', () => this._updateTimerDuration());
+        this.resetCustomTimerButton.connect('clicked', () => this._applyPreset());
+        for (const [index, selector] of this._selectors.entries()) {
+            selector.connect('notify::value', () => {
+                if (!this._isApplyingPreset) {
+                    this._saveDurations([index]);
+                }
+            });
+        }
+    }
+
+    // The three durations of a preset in seconds
+    _getPreset(index) {
+        return TIMERS_DURATION[index].map((minutes) => parseInt(minutes) * 60);
+    }
+
+    _getPresetIndex() {
+        return Math.round(this.sliderTimer.get_value());
     }
 
     _isCustomValueSet() {
-        const selectors = [this.shortTimerSelector, this.mediumTimerSelector, this.longTimerSelector];
-        const durationIndex = this.sliderTimer.get_value();
-        let isCustom = false;
-        for (const [i, selector] of selectors.entries()) {
-            if (selector.get_value() !== parseInt(TIMERS_DURATION[durationIndex][i]) * 60) {
-                isCustom = true;
-                break;
-            }
-        }
-        return isCustom;
+        const preset = this._getPreset(this._getPresetIndex());
+        return this._selectors.some((selector, index) => selector.get_value() !== preset[index]);
     }
 
-    _updateTimerDuration(value) {
-        const durationIndex = this._settings.get_int(this._settingsKey.DURATION_TIMER_INDEX);
+    _showPresetName(index) {
         this.timerOptionRow.set_subtitle(_('Set to ') +
-            TIMERS_DURATION[value][0] + ', ' +
-            TIMERS_DURATION[value][1] + ', ' +
-            TIMERS_DURATION[value][2] + _(' minutes'));
-        if (durationIndex !== value) {
-            this._settings.set_int(this._settingsKey.DURATION_TIMER_INDEX, value);
+            TIMERS_DURATION[index].join(', ') + _(' minutes'));
+    }
+
+    _updateTimerDuration() {
+        const index = this._getPresetIndex();
+        this._showPresetName(index);
+        if (this._settings.get_int(this._settingsKey.DURATION_TIMER_INDEX) !== index) {
+            this._settings.set_int(this._settingsKey.DURATION_TIMER_INDEX, index);
         }
         if (!this._settings.get_boolean(this._settingsKey.USE_CUSTOM_DURATION)) {
-            this._updateCustomDurationFromIndex(value);
+            this._applyPreset();
         }
     }
 
-    _updateDurationVarian(value, index) {
-        const variantDuration = this._settings.get_value(this._settingsKey.DURATION_TIMER_LIST);
-        const currentDurationValues = variantDuration.deepUnpack();
-        currentDurationValues[index] = value;
-        const newVariant = new GLib.Variant('ai', currentDurationValues);
-        this._settings.set_value(this._settingsKey.DURATION_TIMER_LIST, newVariant);
+    // Show the selected preset and save it with one write
+    _applyPreset() {
+        this._isApplyingPreset = true;
+        for (const [index, duration] of this._getPreset(this._getPresetIndex()).entries()) {
+            // The limits still belong to the previous durations
+            const { adjustment } = this._selectors[index];
+            adjustment.lower = MINUTE;
+            adjustment.upper = MAX_DURATION;
+            this._selectors[index].set_value(duration);
+        }
+        this._isApplyingPreset = false;
+        this._saveDurations([0, 1, 2]);
     }
 
-    _updateCustomDurationFromIndex(value) {
-        this.shortTimerSelector.set_value(TIMERS_DURATION[value][0] * 60);
-        this.mediumTimerSelector.set_value(TIMERS_DURATION[value][1] * 60);
-        this.longTimerSelector.set_value(TIMERS_DURATION[value][2] * 60);
+    // Write the shown value of these selectors, and leave the others as saved
+    _saveDurations(indexes) {
+        const saved = this._settings.get_value(this._settingsKey.DURATION_TIMER_LIST).deepUnpack();
+        const durations = [...saved];
+        for (const [index, selector] of this._selectors.entries()) {
+            if (indexes.includes(index) || durations[index] === undefined) {
+                durations[index] = selector.get_value();
+            }
+        }
+        if (JSON.stringify(durations) !== JSON.stringify(saved)) {
+            this._settings.set_value(this._settingsKey.DURATION_TIMER_LIST,
+                new GLib.Variant('ai', durations));
+        }
+        this._updateLimits();
+        this._updateResetButtonState();
+    }
+
+    // Each duration stays between the previous and the next one
+    _updateLimits() {
+        for (const [index, { adjustment }] of this._selectors.entries()) {
+            const previous = this._selectors[index - 1]?.get_value() ?? 0;
+            const next = this._selectors[index + 1]?.get_value() ?? MAX_DURATION + MINUTE;
+            adjustment.lower = Math.floor(previous / MINUTE) * MINUTE + MINUTE;
+            adjustment.upper = Math.ceil(next / MINUTE) * MINUTE - MINUTE;
+        }
     }
 
     _updateResetButtonState() {
-        if (this._isCustomValueSet()) {
-            this.resetCustomTimerButton.visible = true;
-        } else {
-            this.resetCustomTimerButton.visible = false;
-        }
+        this.resetCustomTimerButton.visible = this._isCustomValueSet();
     }
 
     _activeCustomvalue() {
-        if (this._settings.get_boolean(this._settingsKey.USE_CUSTOM_DURATION)) {
-            this.timerOptionRow.set_sensitive(false);
-            this.shortTimerSelector.set_sensitive(true);
-            this.mediumTimerSelector.set_sensitive(true);
-            this.longTimerSelector.set_sensitive(true);
-        } else {
-            this.timerOptionRow.set_sensitive(true);
-            this.shortTimerSelector.set_sensitive(false);
-            this.mediumTimerSelector.set_sensitive(false);
-            this.longTimerSelector.set_sensitive(false);
-            this._updateTimerDuration(this.sliderTimer.get_value());
+        const isCustom = this._settings.get_boolean(this._settingsKey.USE_CUSTOM_DURATION);
+        this.timerOptionRow.set_sensitive(!isCustom);
+        for (const selector of this._selectors) {
+            selector.set_sensitive(isCustom);
         }
     }
 
-    timerSpinRow(name, step, value, minValue, maxValue) {
+    timerSpinRow(name, value) {
         /*
         * Tweak Adw.SpinRow
         *
@@ -264,9 +251,9 @@ class CaffeineTimerPage extends Adw.PreferencesPage {
 
         // Create the SpinRow
         const spinRowAdjustment = new Gtk.Adjustment({
-            lower: minValue,
-            upper: maxValue,
-            step_increment: step,
+            lower: MINUTE,
+            upper: MAX_DURATION,
+            step_increment: MINUTE,
             page_increment: 960,
             value
         });
@@ -307,28 +294,35 @@ class CaffeineTimerPage extends Adw.PreferencesPage {
         spinRow.add_suffix(spinButtonWidget);
 
         // Display duration value as HH:MM:SS
-        spinRow.connect('output', () => {
+        const showValue = () => {
             const currentValue = spinRow.get_value();
             const hours = Math.floor(currentValue / 3600);
             const minutes = Math.floor((currentValue % 3600) / 60);
             const seconds = Math.floor(currentValue % 60);
             const newText = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-            if (spinRow.get_text() !== newText) {
+            if (timeEntry.get_text() !== newText) {
                 timeEntry.set_text(newText);
             }
-        });
+        };
+        spinRow.connect('output', showValue);
+        showValue();
 
-        // Update value from the new text entry
-        timeEntry.connect('changed', () => {
-            const text = timeEntry.get_text();
-            if ((text !== '') && (text !== null)) {
-                const [hh, mm, ss] = text.split(':').map(Number);
-                const currentValue = parseInt(hh * 3600 + mm * 60 + ss);
-                if ((spinRow.get_value() !== currentValue) && currentValue !== null) {
-                    spinRow.set_value(currentValue);
-                }
+        // Update value when the new text entry is complete. An unfinished or
+        // invalid duration returns to the current value.
+        const applyText = () => {
+            const match = timeEntry.get_text().trim().match(/^(\d{1,2}):(\d{1,2}):(\d{1,2})$/);
+            if (match !== null) {
+                const [hh, mm, ss] = match.slice(1).map(Number);
+                spinRow.set_value(hh * 3600 + mm * 60 + ss);
             }
-        });
+            showValue();
+        };
+        const focusController = new Gtk.EventControllerFocus();
+        focusController.connect('leave', applyText);
+        timeEntry.add_controller(focusController);
+        timeEntry.connect('activate', applyText);
+        // The window can close while the entry has the focus
+        timeEntry.connect('unmap', applyText);
         return spinRow;
     }
 });

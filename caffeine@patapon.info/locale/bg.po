@@ -1,3 +1,4 @@
+# Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 # Bulgarian translation for gnome-shell-extension-caffeine
 # Copyright (C) 2025 Wissle.
 # This file is distributed under the same license as the gnome-shell-extension-caffeine package.
@@ -6,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: gnome-shell-extension-caffeine\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2025-05-04 15:12+0300\n"
+"POT-Creation-Date: 2026-12-22 15:49+0100\n"
 "PO-Revision-Date: 2025-12-30 00:00+0200\n"
 "Last-Translator: @pacu23\n"
 "Language-Team: Bulgarian\n"
@@ -20,95 +21,99 @@ msgstr ""
 "X-Poedit-SourceCharset: UTF-8\n"
 "X-Generator: Poedit 3.6\n"
 
-#: extension.js:486
+#: extension.js:488
 msgid "Caffeine"
 msgstr "„Кофеин“"
 
-#: extension.js:511 extension.js:890
+#: extension.js:513 extension.js:979
 msgid "Caffeine Timer"
 msgstr "Таймер на „Кофеин“"
 
-#: extension.js:519
+#: extension.js:521
 msgid "Settings"
 msgstr "Настройки"
 
-#: extension.js:558
+#: extension.js:585
 msgid "Infinite"
 msgstr "Безкрайно"
 
-#: extension.js:566 extension.js:992
+#: extension.js:593 extension.js:1110
 msgid " hour "
 msgstr " час "
 
-#: extension.js:569 extension.js:995
+#: extension.js:596 extension.js:1113
 msgid " hours "
 msgstr " часа "
 
-#: extension.js:576
+#: extension.js:603
 msgid " minute"
 msgstr " минута"
 
-#: extension.js:579 preferences/timerPage.js:206
+#: extension.js:606 preferences/timerPage.js:171
 msgid " minutes"
 msgstr " минути"
 
-#: extension.js:947
+#: extension.js:1069
 msgid "Caffeine enabled"
 msgstr "„Кофеин“ е включен"
 
-#: extension.js:950
+#: extension.js:1072
 msgid "Caffeine disabled"
 msgstr "„Кофеин“ е изключен"
 
-#: extension.js:956
+#: extension.js:1078
 msgid "Night Light paused"
 msgstr "Нощния режим е паузиран"
 
-#: extension.js:958
+#: extension.js:1081
 msgid "Night Light resumed"
 msgstr "Нощния режим е възобновен"
 
-#: extension.js:1002
+#: extension.js:1120
 msgid " minute "
 msgstr " минута"
 
-#: extension.js:1005
+#: extension.js:1123
 msgid " minutes "
 msgstr " минути "
 
-#: preferences/appsPage.js:33
+#: lockTimer.js:266
+msgid "Screen locks soon"
+msgstr ""
+
+#: preferences/appsPage.js:43
 msgid "Apps"
 msgstr "Приложения"
 
-#: preferences/appsPage.js:44
+#: preferences/appsPage.js:54
 msgid "Trigger mode"
 msgstr "Режим на задействане"
 
-#: preferences/appsPage.js:49
+#: preferences/appsPage.js:59
 msgid "Running"
 msgstr "Работещи"
 
-#: preferences/appsPage.js:50
+#: preferences/appsPage.js:60
 msgid "Focus"
 msgstr "Фокус"
 
-#: preferences/appsPage.js:51
+#: preferences/appsPage.js:61
 msgid "Active workspace"
 msgstr "Активен работен плот"
 
-#: preferences/appsPage.js:53
+#: preferences/appsPage.js:63
 msgid "Apps trigger Caffeine mode"
 msgstr "Приложения, задействащи режим на „Кофеин“"
 
-#: preferences/appsPage.js:54
+#: preferences/appsPage.js:64
 msgid "Choose the way apps will trigger Caffeine"
 msgstr "Изберете начина, по който приложенията ще задействат „Кофеин“"
 
-#: preferences/appsPage.js:68
+#: preferences/appsPage.js:78
 msgid "Add"
 msgstr "Добави"
 
-#: preferences/appsPage.js:72
+#: preferences/appsPage.js:82
 msgid "Apps that trigger Caffeine"
 msgstr "Приложения, които задействат „Кофеин“"
 
@@ -220,43 +225,46 @@ msgid "Allow screen blank"
 msgstr "Позволи гасенето на екрана"
 
 #: preferences/generalPage.js:88
-msgid "Allow turning off screen when Caffeine is enabled"
+#, fuzzy
+msgid ""
+"Allow turning off screen when Caffeine is enabled\n"
+"This may disable manual suspend / shutdown"
 msgstr "Позволяване на изключването на екрана, когато „Кофеин“ е включен"
 
-#: preferences/generalPage.js:111
+#: preferences/generalPage.js:112
 msgid "Shortcut"
 msgstr "Клавишна комбинация"
 
-#: preferences/generalPage.js:119
+#: preferences/generalPage.js:120
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:102
 msgid "Toggle shortcut"
 msgstr "Клавиш за превключване"
 
-#: preferences/generalPage.js:120
+#: preferences/generalPage.js:121
 msgid "Use Backspace to clear"
 msgstr "Използване на backspace за изчистване"
 
-#: preferences/generalPage.js:200 preferences/generalPage.js:232
+#: preferences/generalPage.js:201 preferences/generalPage.js:233
 msgid "New accelerator…"
 msgstr "Нова комбинация…"
 
-#: preferences/timerPage.js:41
+#: preferences/timerPage.js:43
 msgid "Timer"
 msgstr "Таймер"
 
-#: preferences/timerPage.js:51
+#: preferences/timerPage.js:54
 msgid "Preset durations"
 msgstr "Предварително зададени продължителности"
 
-#: preferences/timerPage.js:57
+#: preferences/timerPage.js:60
 msgid "Durations"
 msgstr "Продължителности"
 
-#: preferences/timerPage.js:98
+#: preferences/timerPage.js:101
 msgid "Custom durations"
 msgstr "Персонализирани продължителности"
 
-#: preferences/timerPage.js:106
+#: preferences/timerPage.js:110
 msgid "Short timer"
 msgstr "Кратък таймер"
 
@@ -264,19 +272,19 @@ msgstr "Кратък таймер"
 msgid "Medium timer"
 msgstr "Среден таймер"
 
-#: preferences/timerPage.js:116
+#: preferences/timerPage.js:112
 msgid "Long timer"
 msgstr "Дълъг таймер"
 
-#: preferences/timerPage.js:124
+#: preferences/timerPage.js:117
 msgid "Enable custom values"
 msgstr "Разрешаване на персонализираните стойности"
 
-#: preferences/timerPage.js:125
+#: preferences/timerPage.js:118
 msgid "Select custom value for each duration"
 msgstr "Избиране на персонализирана стойност за всяка продължителност"
 
-#: preferences/timerPage.js:203
+#: preferences/timerPage.js:170
 msgid "Set to "
 msgstr "Задаване на "
 
@@ -287,7 +295,8 @@ msgstr "Списък с приложения"
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:23
 msgid ""
 "A list of strings, each containing an application id (desktop file name)"
-msgstr "Списък от низове, всеки съдържащ id на приложение (име на .desktop файл)"
+msgstr ""
+"Списък от низове, всеки съдържащ id на приложение (име на .desktop файл)"
 
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:27
 msgid "Store caffeine user state"
@@ -301,11 +310,13 @@ msgstr "Списък с продължителности на таймера"
 msgid ""
 "Specify the short, medium and long duration for the timer countdown (seconds)"
 msgstr ""
-"Задаване на кратката, средната и дългата продължителност за обратното броене на таймера (в секунди)"
+"Задаване на кратката, средната и дългата продължителност за обратното броене "
+"на таймера (в секунди)"
 
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:37
 msgid "Use custom duration values for the timer"
-msgstr "Използване на персонализирани стойности за продължителността на таймера"
+msgstr ""
+"Използване на персонализирани стойности за продължителността на таймера"
 
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:42
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:43
@@ -364,7 +375,8 @@ msgstr "Включване, когато приложение възпроизв
 
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:83
 msgid "Enable when an application is reporting playback status via MPRIS"
-msgstr "Включване, когато приложение съобщава статус на възпроизвеждане чрез MPRIS"
+msgstr ""
+"Включване, когато приложение съобщава статус на възпроизвеждане чрез MPRIS"
 
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:87
 msgid "Night Light control mode"
@@ -407,8 +419,13 @@ msgid ""
 "Real position offset of status icon in indicator menu that include invisible "
 "one"
 msgstr ""
-"Реално отклонение на позицията на иконата в менюто на индикатора, което включва невидими икони"
+"Реално отклонение на позицията на иконата в менюто на индикатора, което "
+"включва невидими икони"
 
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:123
 msgid "Last item index in indicator menu"
 msgstr "Индекс на последния елемент в менюто на индикатора"
+
+#: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:127
+msgid "Command line key to toggle state"
+msgstr ""

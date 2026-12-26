@@ -1,17 +1,17 @@
+# Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 msgid ""
 msgstr ""
 "Project-Id-Version: gnome-shell-extension-caffeine\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2025-10-30 14:56+0100\n"
-"PO-Revision-Date: 2026-01-14 15:22+0100\n"
+"POT-Creation-Date: 2026-12-22 15:49+0100\n"
 "PO-Revision-Date: 2025-10-30 15:11+0100\n"
-"Translator: Kryštof Černý <cleerline1mc@gmail.com>\n"
 "Last-Translator: Ludek Vydra <lvtran@u.k2.cz>\n"
 "Language-Team: Czech\n"
 "Language: cs\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Translator: Kryštof Černý <cleerline1mc@gmail.com>\n"
 "Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
 "Translator: Kryštof Černý <cleerline1mc@gmail.com>\n"
 "X-Poedit-KeywordsList: _\n"
@@ -20,95 +20,99 @@ msgstr ""
 "X-Generator: Poedit 3.8\n"
 "X-Poedit-SearchPath-0: ../../..\n"
 
-#: extension.js:486
+#: extension.js:488
 msgid "Caffeine"
 msgstr "Kofein"
 
-#: extension.js:511 extension.js:893
+#: extension.js:513 extension.js:979
 msgid "Caffeine Timer"
 msgstr "Časovač Kofein"
 
-#: extension.js:519
+#: extension.js:521
 msgid "Settings"
 msgstr "Nastavení"
 
-#: extension.js:561
+#: extension.js:585
 msgid "Infinite"
 msgstr "Nekonečně"
 
-#: extension.js:569 extension.js:999
+#: extension.js:593 extension.js:1110
 msgid " hour "
 msgstr " hodina "
 
-#: extension.js:572 extension.js:1002
+#: extension.js:596 extension.js:1113
 msgid " hours "
 msgstr " hodiny "
 
-#: extension.js:579
+#: extension.js:603
 msgid " minute"
 msgstr " minuta"
 
-#: extension.js:582 preferences/timerPage.js:206
+#: extension.js:606 preferences/timerPage.js:171
 msgid " minutes"
 msgstr " minuty"
 
-#: extension.js:950
+#: extension.js:1069
 msgid "Caffeine enabled"
 msgstr "Kofein povolen"
 
-#: extension.js:953
+#: extension.js:1072
 msgid "Caffeine disabled"
 msgstr "Kofein zakázán"
 
-#: extension.js:959
+#: extension.js:1078
 msgid "Night Light paused"
 msgstr "Noční světlo pozastaveno"
 
-#: extension.js:961
+#: extension.js:1081
 msgid "Night Light resumed"
 msgstr "Noční světlo obnoveno"
 
-#: extension.js:1009
+#: extension.js:1120
 msgid " minute "
 msgstr " minuta "
 
-#: extension.js:1012
+#: extension.js:1123
 msgid " minutes "
 msgstr " minut "
 
-#: preferences/appsPage.js:42
+#: lockTimer.js:266
+msgid "Screen locks soon"
+msgstr ""
+
+#: preferences/appsPage.js:43
 msgid "Apps"
 msgstr "Aplikace"
 
-#: preferences/appsPage.js:53
+#: preferences/appsPage.js:54
 msgid "Trigger mode"
 msgstr "Režim aktivování"
 
-#: preferences/appsPage.js:58
+#: preferences/appsPage.js:59
 msgid "Running"
 msgstr "Spuštěné"
 
-#: preferences/appsPage.js:59
+#: preferences/appsPage.js:60
 msgid "Focus"
 msgstr "Jako současné okno"
 
-#: preferences/appsPage.js:60
+#: preferences/appsPage.js:61
 msgid "Active workspace"
 msgstr "Na současné ploše"
 
-#: preferences/appsPage.js:62
+#: preferences/appsPage.js:63
 msgid "Apps trigger Caffeine mode"
 msgstr "Aplikace spustí režim Kofein, když jsou"
 
-#: preferences/appsPage.js:63
+#: preferences/appsPage.js:64
 msgid "Choose the way apps will trigger Caffeine"
 msgstr "Vybrat způsob, jakým aplikace aktivují Kofein"
 
-#: preferences/appsPage.js:77
+#: preferences/appsPage.js:78
 msgid "Add"
 msgstr "Přidat"
 
-#: preferences/appsPage.js:81
+#: preferences/appsPage.js:82
 msgid "Apps that trigger Caffeine"
 msgstr "Aplikace, které aktivují Kofein"
 
@@ -244,23 +248,23 @@ msgstr "Použijte backspace pro vymazání"
 msgid "New accelerator…"
 msgstr "Nová zkratka…"
 
-#: preferences/timerPage.js:41
+#: preferences/timerPage.js:43
 msgid "Timer"
 msgstr "Časovač"
 
-#: preferences/timerPage.js:51
+#: preferences/timerPage.js:54
 msgid "Preset durations"
 msgstr "Přednastavená trvání"
 
-#: preferences/timerPage.js:57
+#: preferences/timerPage.js:60
 msgid "Durations"
 msgstr "Doby trvání"
 
-#: preferences/timerPage.js:98
+#: preferences/timerPage.js:101
 msgid "Custom durations"
 msgstr "Vlastní trvání"
 
-#: preferences/timerPage.js:106
+#: preferences/timerPage.js:110
 msgid "Short timer"
 msgstr "Krátký časovač"
 
@@ -268,19 +272,19 @@ msgstr "Krátký časovač"
 msgid "Medium timer"
 msgstr "Střední časovač"
 
-#: preferences/timerPage.js:116
+#: preferences/timerPage.js:112
 msgid "Long timer"
 msgstr "Dlouhý časovač"
 
-#: preferences/timerPage.js:124
+#: preferences/timerPage.js:117
 msgid "Enable custom values"
 msgstr "Povolit vlastní hodnoty"
 
-#: preferences/timerPage.js:125
+#: preferences/timerPage.js:118
 msgid "Select custom value for each duration"
 msgstr "Vyberte vlastní hodnotu pro každou dobu trvání"
 
-#: preferences/timerPage.js:203
+#: preferences/timerPage.js:170
 msgid "Set to "
 msgstr "Nastaveny na "
 
@@ -418,3 +422,6 @@ msgstr ""
 msgid "Last item index in indicator menu"
 msgstr "Poslední index položky v nabídce indikátorů"
 
+#: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:127
+msgid "Command line key to toggle state"
+msgstr ""

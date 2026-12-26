@@ -1,8 +1,9 @@
+# Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 msgid ""
 msgstr ""
 "Project-Id-Version: gnome-shell-extension-caffeine\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2025-05-04 15:12+0300\n"
+"POT-Creation-Date: 2026-12-22 15:49+0100\n"
 "PO-Revision-Date: 2025-05-04 16:21+0300\n"
 "Last-Translator: Aleksandr Melman <Alexmelman88@gmail.com>\n"
 "Language-Team: Russian\n"
@@ -17,95 +18,99 @@ msgstr ""
 "X-Poedit-SourceCharset: UTF-8\n"
 "X-Generator: Poedit 3.6\n"
 
-#: extension.js:486
+#: extension.js:488
 msgid "Caffeine"
 msgstr "Кофеин"
 
-#: extension.js:511 extension.js:890
+#: extension.js:513 extension.js:979
 msgid "Caffeine Timer"
 msgstr "Таймер Кофеина"
 
-#: extension.js:519
+#: extension.js:521
 msgid "Settings"
 msgstr "Настройки"
 
-#: extension.js:558
+#: extension.js:585
 msgid "Infinite"
 msgstr "Бесконечность"
 
-#: extension.js:566 extension.js:992
+#: extension.js:593 extension.js:1110
 msgid " hour "
 msgstr " час "
 
-#: extension.js:569 extension.js:995
+#: extension.js:596 extension.js:1113
 msgid " hours "
 msgstr " часы "
 
-#: extension.js:576
+#: extension.js:603
 msgid " minute"
 msgstr " минута"
 
-#: extension.js:579 preferences/timerPage.js:206
+#: extension.js:606 preferences/timerPage.js:171
 msgid " minutes"
 msgstr " минут"
 
-#: extension.js:947
+#: extension.js:1069
 msgid "Caffeine enabled"
 msgstr "Кофеин включен"
 
-#: extension.js:950
+#: extension.js:1072
 msgid "Caffeine disabled"
 msgstr "Кофеин отключен"
 
-#: extension.js:956
+#: extension.js:1078
 msgid "Night Light paused"
 msgstr "Ночной свет приостановлен"
 
-#: extension.js:958
+#: extension.js:1081
 msgid "Night Light resumed"
 msgstr "Ночной свет возобновлен"
 
-#: extension.js:1002
+#: extension.js:1120
 msgid " minute "
 msgstr " минута"
 
-#: extension.js:1005
+#: extension.js:1123
 msgid " minutes "
 msgstr " минут "
 
-#: preferences/appsPage.js:33
+#: lockTimer.js:266
+msgid "Screen locks soon"
+msgstr ""
+
+#: preferences/appsPage.js:43
 msgid "Apps"
 msgstr "Приложения"
 
-#: preferences/appsPage.js:44
+#: preferences/appsPage.js:54
 msgid "Trigger mode"
 msgstr "Режим триггера"
 
-#: preferences/appsPage.js:49
+#: preferences/appsPage.js:59
 msgid "Running"
 msgstr "Запуск"
 
-#: preferences/appsPage.js:50
+#: preferences/appsPage.js:60
 msgid "Focus"
 msgstr "Фокус"
 
-#: preferences/appsPage.js:51
+#: preferences/appsPage.js:61
 msgid "Active workspace"
 msgstr "Активный стол"
 
-#: preferences/appsPage.js:53
+#: preferences/appsPage.js:63
 msgid "Apps trigger Caffeine mode"
 msgstr "Приложения, запускающие режим Кофеина"
 
-#: preferences/appsPage.js:54
+#: preferences/appsPage.js:64
 msgid "Choose the way apps will trigger Caffeine"
 msgstr "Выберите способ, которым приложения будут запускать Кофеин"
 
-#: preferences/appsPage.js:68
+#: preferences/appsPage.js:78
 msgid "Add"
 msgstr "Добавить"
 
-#: preferences/appsPage.js:72
+#: preferences/appsPage.js:82
 msgid "Apps that trigger Caffeine"
 msgstr "Приложения, запускающие Кофеин"
 
@@ -219,43 +224,46 @@ msgid "Allow screen blank"
 msgstr "Разрешить черный экран"
 
 #: preferences/generalPage.js:88
-msgid "Allow turning off screen when Caffeine is enabled"
+#, fuzzy
+msgid ""
+"Allow turning off screen when Caffeine is enabled\n"
+"This may disable manual suspend / shutdown"
 msgstr "Разрешить отключение экрана когда запущен Кофеин"
 
-#: preferences/generalPage.js:111
+#: preferences/generalPage.js:112
 msgid "Shortcut"
 msgstr "Комбинации клавиш"
 
-#: preferences/generalPage.js:119
+#: preferences/generalPage.js:120
 #: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:102
 msgid "Toggle shortcut"
 msgstr "Переключение комбинацией клавиш"
 
-#: preferences/generalPage.js:120
+#: preferences/generalPage.js:121
 msgid "Use Backspace to clear"
 msgstr "Использовать Backspace для очистки"
 
-#: preferences/generalPage.js:200 preferences/generalPage.js:232
+#: preferences/generalPage.js:201 preferences/generalPage.js:233
 msgid "New accelerator…"
 msgstr "Новая комбинация…"
 
-#: preferences/timerPage.js:41
+#: preferences/timerPage.js:43
 msgid "Timer"
 msgstr "Таймер"
 
-#: preferences/timerPage.js:51
+#: preferences/timerPage.js:54
 msgid "Preset durations"
 msgstr "Предустановленная продолжительность"
 
-#: preferences/timerPage.js:57
+#: preferences/timerPage.js:60
 msgid "Durations"
 msgstr "Продолжительность"
 
-#: preferences/timerPage.js:98
+#: preferences/timerPage.js:101
 msgid "Custom durations"
 msgstr "Настраиваемая продолжительность"
 
-#: preferences/timerPage.js:106
+#: preferences/timerPage.js:110
 msgid "Short timer"
 msgstr "Короткий таймер"
 
@@ -263,19 +271,19 @@ msgstr "Короткий таймер"
 msgid "Medium timer"
 msgstr "Средний таймер"
 
-#: preferences/timerPage.js:116
+#: preferences/timerPage.js:112
 msgid "Long timer"
 msgstr "Долгий таймер"
 
-#: preferences/timerPage.js:124
+#: preferences/timerPage.js:117
 msgid "Enable custom values"
 msgstr "Включить настраиваемые значения"
 
-#: preferences/timerPage.js:125
+#: preferences/timerPage.js:118
 msgid "Select custom value for each duration"
 msgstr "Выберите настраиваемое значение для каждой продолжительности"
 
-#: preferences/timerPage.js:203
+#: preferences/timerPage.js:170
 msgid "Set to "
 msgstr "Установить на "
 
@@ -414,3 +422,6 @@ msgstr ""
 msgid "Last item index in indicator menu"
 msgstr "Индекс последнего пункта в меню индикатора"
 
+#: schemas/org.gnome.shell.extensions.caffeine.gschema.xml:127
+msgid "Command line key to toggle state"
+msgstr ""

@@ -1,4 +1,5 @@
 /* -*- mode: js2 - indent-tabs-mode: nil - js2-basic-offset: 4 -*- */
+// Modified by Tiago Santos since 2026-11-25 (see NOTICE).
 /* jshint multistr:true */
 /* jshint esnext:true */
 /* exported CaffeineExtension */
@@ -28,7 +29,14 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 
 import { Extension, gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { Countdown } from './countdown.js';
+import { INHIBIT_IDLE, INHIBIT_NONE, INHIBIT_SUSPEND, SessionInhibitor } from './inhibitor.js';
+import { LockTimer } from './lockTimer.js';
 import { MprisPlayer } from './mprisMediaPlayer2.js';
+import { NightLight } from './nightLight.js';
+import { showOsd } from './osd.js';
+import { MANAGED_CLASS, PanelSpacing, applySpacing, isInVerticalPanel } from './panelSpacing.js';
+import { sessionState } from './sessionState.js';
 import { PopupAnimation } from 'resource:///org/gnome/shell/ui/boxpointer.js';
 
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
@@ -58,30 +66,10 @@ const INDICATOR_INDEX = 'indicator-position-index';
 const INDICATOR_POS_MAX = 'indicator-position-max';
 const CLI_TOGGLE_KEY = 'cli-toggle';
 
-const ColorInterface = '<node> \
-  <interface name="org.gnome.SettingsDaemon.Color"> \
-    <property name="DisabledUntilTomorrow" type="b" access="readwrite"/>\
-  </interface>\
-  </node>';
-
-const ColorProxy = Gio.DBusProxy.makeProxyWrapper(ColorInterface);
-
-const DBusSessionManagerIface = '<node>\
-  <interface name="org.gnome.SessionManager">\
-    <method name="Inhibit">\
-        <arg type="s" direction="in" />\
-        <arg type="u" direction="in" />\
-        <arg type="s" direction="in" />\
-        <arg type="u" direction="in" />\
-        <arg type="u" direction="out" />\
-    </method>\
-    <method name="Uninhibit">\
-        <arg type="u" direction="in" />\
-    </method>\
-  </interface>\
-</node>';
-
-const DBusSessionManagerProxy = Gio.DBusProxy.makeProxyWrapper(DBusSessionManagerIface);
+// How long the media players of a running session take to report again
+const MPRIS_SETTLE_SECONDS = 2;
+// How long the focus may take to move from one window to another
+const FOCUS_SETTLE_MS = 1000;
 
 const ActionsPath = '/icons/hicolor/scalable/actions/';
 const DisabledIcon = 'my-caffeine-off-symbolic';
@@ -90,9 +78,9 @@ const TimerMenuIcon = 'stopwatch-symbolic';
 const TimerIcons = [
     'caffeine-short-timer-symbolic',
     'caffeine-medium-timer-symbolic',
-    'caffeine-long-timer-symbolic',
-    'caffeine-infinite-timer-symbolic'
+    'caffeine-long-timer-symbolic'
 ];
+const InfiniteTimerIcon = 'caffeine-infinite-timer-symbolic';
 
 const ControlContext = {
     NEVER: 0,
@@ -114,133 +102,174 @@ const AppsTrigger = {
 
 const InhibitorManager = GObject.registerClass({
     Signals: {
+        // The state or the application that triggers it changed
         'update': {}
     }
 }, class InhibitorManager extends GObject.Object {
-    _init(settings) {
+    _init(settings, session) {
         super._init();
 
-        this._isInhibited = false;
-        this._inhibitorCookie = null;
-        this._userEnabled = false;
-        this._triggerApp = null;
-        this._tempManageLight = false;
-        this._lastReasons = [];
-        this._ignoredReasons = [];
-
-        // App trigger signal IDs
-        this._appStateSignal = null;
-        this._focusWindowSignal = null;
-        this._workspaceSignal = null;
-        this._restackedSignal = null;
-
-        // DBus proxies
-        this._sessionManager = new DBusSessionManagerProxy(Gio.DBus.session,
-            'org.gnome.SessionManager',
-            '/org/gnome/SessionManager');
-        this._colorProxy = new ColorProxy(
-            Gio.DBus.session,
-            'org.gnome.SettingsDaemon.Color',
-            '/org/gnome/SettingsDaemon/Color',
-            (proxy, error) => {
-                if (error) {
-                    log(error.message);
-                }
-            }
-        );
-
         this._settings = settings;
+        this._session = session;
         this._appSystem = Shell.AppSystem.get_default();
+
+        // Active reasons, without the ones the user switched off
+        this._reasons = [];
+        this._inhibitor = null;
+        this._lockTimer = null;
+        this._nightLight = null;
+        this._nightLightChange = null;
+        this._locked = false;
+        this._started = false;
+
+        // Trigger applications
+        this._triggerApps = [];
+        this._triggerMode = null;
+        this._triggerOwner = {};
+        this._focusTimeoutId = 0;
+        this._mprisTimeoutId = 0;
+
+        // State of the last 'update' signal
+        this._emittedState = false;
+        this._emittedApp = null;
+    }
+
+    start() {
+        this._inhibitor = new SessionInhibitor(
+            () => this._lockTimer.keepLastInput(),
+            () => {
+                this._lockTimer.sync();
+                this._emitIfChanged();
+            });
+        this._lockTimer = new LockTimer(this._session, this._inhibitor);
+        this._nightLight = new NightLight(this._session);
 
         // Update state when extension settings changed
         this._settings.connectObject(
             `changed::${SCREEN_BLANK}`,
-            () => this._forceUpdate(),
+            () => this._updateState(),
             `changed::${FULLSCREEN_KEY}`,
             () => this._updateState(),
             `changed::${MPRIS_KEY}`,
-            () => this._onMprisSettingChange(),
+            () => this._syncMpris(),
             `changed::${NIGHT_LIGHT_KEY}`,
             () => this._updateState(),
             `changed::${INHIBIT_APPS_KEY}`,
-            () => this._updateState(),
+            () => this._onTriggerAppsChanged(),
             `changed::${TRIGGER_APPS_MODE}`,
-            () => {
-                this._disconnectTriggerSignals();
-                this._connectTriggerSignals();
-                this._updateState();
-            }, this);
+            () => this._onTriggerAppsChanged(), this);
 
         // Update state when fullscreened
         global.display.connectObject('in-fullscreen-changed', () => this._updateState(), this);
 
-        // Init mpris
-        this._onMprisSettingChange();
+        // Update the inhibit flags when the screen is locked or unlocked. The
+        // lock timer listens to the same signal and is connected before.
+        this._locked = Main.sessionMode.isLocked;
+        Main.sessionMode.connectObject('updated', () => {
+            if (this._locked !== Main.sessionMode.isLocked) {
+                this._locked = Main.sessionMode.isLocked;
+                this._updateState();
+            }
+        }, this);
 
-        // Update when possible app triggers change
-        this._connectTriggerSignals();
-
-        this._updateState();
+        this._started = true;
+        this._startMpris();
+        this._onTriggerAppsChanged();
     }
 
-    _onMprisSettingChange() {
+    _startMpris() {
+        if (!this._settings.get_boolean(MPRIS_KEY)) {
+            return;
+        }
+
+        this._watchMpris();
+        if (this._session.mprisPlaying) {
+            // The new watcher does not know the players yet
+            this._mprisTimeoutId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT,
+                MPRIS_SETTLE_SECONDS, () => {
+                    this._mprisTimeoutId = 0;
+                    this._updateState();
+                    return GLib.SOURCE_REMOVE;
+                });
+            GLib.Source.set_name_by_id(this._mprisTimeoutId, '[caffeine] media players');
+        }
+    }
+
+    _watchMpris() {
+        MprisPlayer.Get().connectIsPlaying((_isPlaying) => {
+            this._clearMprisTimeout();
+            this._updateState();
+        });
+    }
+
+    _syncMpris() {
         const enable = this._settings.get_boolean(MPRIS_KEY);
-        if (enable && !MprisPlayer.isActive) {
-            MprisPlayer.Get().connectIsPlaying((_isPlaying) => this._updateState());
+        if (enable === MprisPlayer.isActive) {
+            return;
+        }
+
+        if (enable) {
+            this._watchMpris();
         } else {
+            this._clearMprisTimeout();
             MprisPlayer.Destroy();
         }
         this._updateState();
     }
 
+    _clearMprisTimeout() {
+        if (this._mprisTimeoutId !== 0) {
+            GLib.Source.remove(this._mprisTimeoutId);
+            this._mprisTimeoutId = 0;
+        }
+    }
+
+    _onTriggerAppsChanged() {
+        const wasActive = this._triggerApps.length !== 0;
+        const oldMode = this._triggerMode;
+        this._triggerApps = this._settings.get_strv(INHIBIT_APPS_KEY);
+        this._triggerMode = this._settings.get_enum(TRIGGER_APPS_MODE);
+
+        const isActive = this._triggerApps.length !== 0;
+        if (isActive !== wasActive || this._triggerMode !== oldMode) {
+            this._disconnectTriggerSignals();
+            if (isActive) {
+                this._connectTriggerSignals();
+            }
+        }
+        this._updateState();
+    }
+
     _connectTriggerSignals() {
+        this._appSystem.connectObject(
+            'app-state-changed', () => this._updateState(), this._triggerOwner);
+
         // Only connect to relevant signals for the selected trigger
-        switch (this._settings.get_enum(TRIGGER_APPS_MODE)) {
-        case AppsTrigger.ON_RUNNING:
-            this._appStateSignal = this._appSystem.connect('app-state-changed',
-                () => this._updateState());
-            break;
+        switch (this._triggerMode) {
         case AppsTrigger.ON_FOCUS:
-            this._focusWindowSignal = global.display.connect('notify::focus-window',
-                () => this._updateState());
+            global.display.connectObject(
+                'notify::focus-window', () => this._updateState(), this._triggerOwner);
             break;
         case AppsTrigger.ON_ACTIVE_WORKSPACE:
-            this._appStateSignal = this._appSystem.connect('app-state-changed',
-                () => this._updateState());
-            this._workspaceSignal = global.workspace_manager.connect('workspace-switched',
-                () => this._updateState());
-            this._restackedSignal = global.display.connect('restacked',
-                () => this._updateState());
+            global.workspace_manager.connectObject(
+                'workspace-switched', () => this._updateState(), this._triggerOwner);
+            global.display.connectObject(
+                'restacked', () => this._updateState(), this._triggerOwner);
             break;
         }
     }
 
     _disconnectTriggerSignals() {
-        if (this._appStateSignal !== null) {
-            this._appSystem.disconnect(this._appStateSignal);
-            this._appStateSignal = null;
-        }
-        if (this._focusWindowSignal !== null) {
-            global.display.disconnect(this._focusWindowSignal);
-            this._focusWindowSignal = null;
-        }
-        if (this._workspaceSignal !== null) {
-            global.workspace_manager.disconnect(this._workspaceSignal);
-            this._workspaceSignal = null;
-        }
-        if (this._restackedSignal !== null) {
-            global.display.disconnect(this._restackedSignal);
-            this._restackedSignal = null;
-        }
+        this._appSystem.disconnectObject(this._triggerOwner);
+        global.display.disconnectObject(this._triggerOwner);
+        global.workspace_manager.disconnectObject(this._triggerOwner);
+        this._clearFocusTimeout();
     }
 
     _findRunningApp() {
-        const possibleTriggerApps = this._settings.get_strv(INHIBIT_APPS_KEY);
-        const runningApps = this._appSystem.get_running();
-
-        for (const app of runningApps) {
+        for (const app of this._appSystem.get_running()) {
             const appId = app.get_id();
-            if (possibleTriggerApps.includes(appId)) {
+            if (this._triggerApps.includes(appId)) {
                 return appId;
             }
         }
@@ -249,177 +278,146 @@ const InhibitorManager = GObject.registerClass({
     }
 
     _findFocusedApp() {
-        const possibleTriggerApps = this._settings.get_strv(INHIBIT_APPS_KEY);
         const focusedApp = Shell.WindowTracker.get_default().focus_app;
-        if (focusedApp !== null) {
-            const appId = focusedApp.get_id();
-            if (possibleTriggerApps.includes(appId)) {
-                return appId;
-            }
+        if (focusedApp !== null || global.display.focus_window !== null) {
+            this._clearFocusTimeout();
+            const appId = focusedApp?.get_id();
+            return this._triggerApps.includes(appId) ? appId : null;
         }
 
-        return null;
+        /* Nothing has the focus. That happens for a moment between two windows,
+           and for longer behind the lock screen and, on X11, behind a dialog of
+           the desktop. The last application keeps the focus until then. */
+        const lastApp = this._session.triggerApp;
+        const isRunning = lastApp !== null && this._triggerApps.includes(lastApp) &&
+            this._appSystem.lookup_app(lastApp)?.get_state() === Shell.AppState.RUNNING;
+        if (!isRunning || this._locked) {
+            this._clearFocusTimeout();
+            return isRunning ? lastApp : null;
+        }
+
+        if (this._focusTimeoutId === 0) {
+            this._focusTimeoutId = GLib.timeout_add(GLib.PRIORITY_DEFAULT,
+                FOCUS_SETTLE_MS, () => {
+                    this._focusTimeoutId = 0;
+                    if (Main.actionMode === Shell.ActionMode.NORMAL) {
+                        this._session.triggerApp = null;
+                    }
+                    this._updateState();
+                    return GLib.SOURCE_REMOVE;
+                });
+            GLib.Source.set_name_by_id(this._focusTimeoutId, '[caffeine] focus');
+        }
+        return lastApp;
+    }
+
+    _clearFocusTimeout() {
+        if (this._focusTimeoutId !== 0) {
+            GLib.Source.remove(this._focusTimeoutId);
+            this._focusTimeoutId = 0;
+        }
     }
 
     _findActiveApp() {
-        const possibleTriggerApps = this._settings.get_strv(INHIBIT_APPS_KEY);
         const activeWorkspace = global.workspace_manager.get_active_workspace();
+        return this._triggerApps.find((appId) =>
+            this._appSystem.lookup_app(appId)?.is_on_workspace(activeWorkspace)) ?? null;
+    }
 
-        for (const appId of possibleTriggerApps) {
-            const app = this._appSystem.lookup_app(appId);
-            if (app !== null) {
-                if (app.is_on_workspace(activeWorkspace)) {
-                    return appId;
-                }
-            }
+    // Find any selected app that meets the trigger
+    _findTriggerApp() {
+        if (this._triggerApps.length === 0) {
+            return null;
         }
 
-        return null;
+        switch (this._triggerMode) {
+        case AppsTrigger.ON_RUNNING:
+            return this._findRunningApp();
+        case AppsTrigger.ON_FOCUS:
+            return this._findFocusedApp();
+        case AppsTrigger.ON_ACTIVE_WORKSPACE:
+            return this._findActiveApp();
+        default:
+            return null;
+        }
     }
 
     _getInhibitReasons() {
         const reasons = [];
-        if (this.isFullscreen() && this._settings.get_boolean(FULLSCREEN_KEY)) {
+        if (this._settings.get_boolean(FULLSCREEN_KEY) && this.isFullscreen()) {
             reasons.push('fullscreen');
         }
 
-        if (MprisPlayer.isActive && MprisPlayer.Get().isPlaying) {
+        this._session.mprisPlaying = MprisPlayer.isActive &&
+            (MprisPlayer.Get().isPlaying || this._mprisTimeoutId !== 0);
+        if (this._session.mprisPlaying) {
             reasons.push('mpris');
         }
 
-        if (this._userEnabled) {
+        if (this._session.userEnabled) {
             reasons.push('user');
         }
 
-        // Find any selected apps that meet the trigger
-        let triggerApp = null;
-        if (this._settings.get_strv(INHIBIT_APPS_KEY).length !== 0) {
-            switch (this._settings.get_enum(TRIGGER_APPS_MODE)) {
-            case AppsTrigger.ON_RUNNING:
-                triggerApp = this._findRunningApp();
-                break;
-            case AppsTrigger.ON_FOCUS:
-                triggerApp = this._findFocusedApp();
-                break;
-            case AppsTrigger.ON_ACTIVE_WORKSPACE:
-                triggerApp = this._findActiveApp();
-                break;
-            }
-        }
-
         // Save any responsible app and update reasons
-        this._triggerApp = triggerApp;
-        if (triggerApp !== null) {
+        this._session.triggerApp = this._findTriggerApp();
+        if (this._session.triggerApp !== null) {
             reasons.push('app');
         }
 
         return reasons;
     }
 
-    _forceUpdate() {
-        // Remove any inhibitor, as settings / inhibit flags may have changed
-        if (this._isInhibited) {
-            this._removeInhibitor();
+    _updateState() {
+        if (!this._started) {
+            return;
         }
 
-        // Update state, as normal
-        this._updateState();
-    }
-
-    _updateState() {
-        // Get the reasons for inhibiting
-        let reasons = this._getInhibitReasons();
+        const activeReasons = this._getInhibitReasons();
 
         // If any ignored reasons are no longer active, stop ignoring them
-        this._ignoredReasons = this._ignoredReasons.filter(Set.prototype.has, new Set(reasons));
+        const ignoredReasons = this._session.ignoredReasons
+            .filter((reason) => activeReasons.includes(reason));
+        this._session.ignoredReasons = ignoredReasons;
 
-        // Ignore any reasons in the ignore list, then save them
-        reasons = reasons.filter((n) => !this._ignoredReasons.includes(n));
-        this._lastReasons = [...reasons];
-        const shouldInhibit = reasons.length !== 0;
+        this._reasons = activeReasons.filter((reason) => !ignoredReasons.includes(reason));
 
-        /* If no trigger app is running, and the light is in app-only mode,
-           and we left it blocked, unblock it
-        */
-        if (!reasons.includes('app')) {
-            if (this._settings.get_enum(NIGHT_LIGHT_KEY) === ControlContext.FOR_APPS) {
-                if (this._colorProxy.DisabledUntilTomorrow === true) {
-                    this._tempManageLight = true;
-                }
-            }
-        }
+        // Both do nothing when the result is the same as before
+        this._nightLightChange = this._nightLight.setPaused(this._wantsNightLightPaused());
+        this._inhibitor.setFlags(this._getInhibitFlags());
 
-        // Update inhibitor if required
-        if (this._isInhibited !== shouldInhibit) {
-            if (shouldInhibit) {
-                this._addInhibitor(reasons);
-            } else {
-                this._removeInhibitor();
-            }
-        }
-
-        // Update night light if required
-        if (this.isNightLightManaged()) {
-            // If this._tempManageLight is true we're actually disabling
-            if (shouldInhibit && !this._tempManageLight) {
-                // Block night light
-                this._colorProxy.DisabledUntilTomorrow = true;
-            } else {
-                // Allow night light
-                this._colorProxy.DisabledUntilTomorrow = false;
-            }
-        }
-
-        // Let indicator know that either the state or reasons may have changed
-        this.emit('update');
-
-        // Remove any night light management override now the signal is done
-        this._tempManageLight = false;
+        // Let indicator know that either the state or the app may have changed
+        this._emitIfChanged();
+        this._nightLightChange = null;
     }
 
-    _addInhibitor(reasons) {
-        // Decide whether to allow screen blanking
-        let allowBlank = this._settings.get_enum(SCREEN_BLANK) === ControlContext.ALWAYS;
-        if (reasons.includes('app')) {
-            allowBlank = this._settings.get_enum(SCREEN_BLANK) > ControlContext.NEVER;
-        }
-
-        let inhibitFlags;
-        if (allowBlank) {
-            // Inhibit suspending the session or computer
-            inhibitFlags = 4;
-        } else {
-            // Inhibit the session being marked as idle
-            inhibitFlags = 8;
-        }
-
-        // Pack the parameters for DBus
-        const params = [
-            GLib.Variant.new_string('caffeine-gnome-extension'),
-            GLib.Variant.new_uint32(0),
-            GLib.Variant.new_string('Inhibited by Caffeine GNOME extension'),
-            GLib.Variant.new_uint32(inhibitFlags)
-        ];
-        const paramsVariant = GLib.Variant.new_tuple(params);
-
-        // Synchronously add the inhibitor
-        const cookieTuple = this._sessionManager.call_sync('Inhibit', paramsVariant,
-            Gio.DBusCallFlags.NONE, -1, null);
-        if (cookieTuple !== null) {
-            this._inhibitorCookie = cookieTuple.get_child_value(0).get_uint32();
-            this._isInhibited = true;
-        } else {
-            log('Failed to add inhibitor');
-        }
+    // Whether a setting for "never", "always" or "for apps" applies now
+    _isControlled(key) {
+        const control = this._settings.get_enum(key);
+        return control === ControlContext.ALWAYS ||
+            (control === ControlContext.FOR_APPS && this._reasons.includes('app'));
     }
 
-    _removeInhibitor() {
-        // Remove the inhibitor if it's active
-        if (this._isInhibited) {
-            // Use the cookie to remove the inhibitor
-            this._sessionManager.UninhibitRemote(this._inhibitorCookie);
-            this._inhibitorCookie = null;
-            this._isInhibited = false;
+    _wantsNightLightPaused() {
+        return this._reasons.length !== 0 && this._isControlled(NIGHT_LIGHT_KEY);
+    }
+
+    _getInhibitFlags() {
+        if (this._reasons.length === 0) {
+            return INHIBIT_NONE;
+        }
+
+        // Let the screen turn off when that is allowed, and always behind the
+        // lock screen. The computer still does not suspend then.
+        return this._locked || this._isControlled(SCREEN_BLANK) ? INHIBIT_SUSPEND : INHIBIT_IDLE;
+    }
+
+    _emitIfChanged() {
+        const state = this.getInhibitState();
+        const app = this.getInhibitApp();
+        if (state !== this._emittedState || app !== this._emittedApp) {
+            this._emittedState = state;
+            this._emittedApp = app;
+            this.emit('update');
         }
     }
 
@@ -434,46 +432,50 @@ const InhibitorManager = GObject.registerClass({
         return false;
     }
 
-    isNightLightManaged() {
-        // Don't bother checking settings if it's overridden
-        if (this._tempManageLight) {
-            return true;
-        }
-
-        // Decide if we should control the night light from user preference
-        let handleNightLight = this._settings.get_enum(NIGHT_LIGHT_KEY) === ControlContext.ALWAYS;
-        if (this._lastReasons.includes('app')) {
-            handleNightLight = this._settings.get_enum(NIGHT_LIGHT_KEY) > ControlContext.NEVER;
-        }
-
-        return handleNightLight;
+    // 'paused' or 'resumed' while an 'update' signal reports such a change
+    getNightLightChange() {
+        return this._nightLightChange;
     }
 
+    // An open request counts as active, so the state follows a click at once
     getInhibitState() {
-        return this._isInhibited;
+        return this._reasons.length !== 0 && !this._inhibitor.failed;
     }
 
+    // The application that keeps Caffeine active, if any
     getInhibitApp() {
-        return this._triggerApp;
+        return this._reasons.includes('app') ? this._session.triggerApp : null;
     }
 
-    setUserEnabled(enabled) {
-        this._userEnabled = enabled;
-        if (!enabled) {
-            this._ignoredReasons = this._getInhibitReasons();
+    /**
+     * Change the manual state.
+     *
+     * @param {boolean} enabled Whether Caffeine is switched on by hand
+     * @param {boolean} ignoreTriggers When switching off, also ignore the
+     *   triggers that are active now, until they have ended
+     */
+    setUserEnabled(enabled, ignoreTriggers = true) {
+        this._session.userEnabled = enabled;
+        if (!enabled && ignoreTriggers) {
+            this._session.ignoredReasons = this._getInhibitReasons();
         }
 
         this._updateState();
     }
 
     destroy() {
-        this._disconnectTriggerSignals();
-        global.display.disconnectObject(this);
+        this._started = false;
         this._settings.disconnectObject(this);
+        global.display.disconnectObject(this);
+        Main.sessionMode.disconnectObject(this);
+        this._disconnectTriggerSignals();
+        this._clearMprisTimeout();
+        MprisPlayer.Destroy();
 
-        if (this._isInhibited) {
-            this._removeInhibitor();
-        }
+        // The lock timer has to see that the inhibitor is released
+        this._inhibitor?.destroy();
+        this._lockTimer?.destroy();
+        this._nightLight?.destroy();
     }
 });
 
@@ -524,20 +526,20 @@ const CaffeineToggle = GObject.registerClass({
         this.menu._settingsActions[Me.uuid] = settingsItem;
 
         // Init Timers
+        this._durations = [];
         this._timerItems = new Map();
-        this._syncTimers(false);
+        this._syncTimers();
 
         // Bind signals
         this._settings.connectObject(
             `changed::${TIMER_KEY}`,
             () => this._sync(),
             `changed::${DURATION_TIMER_LIST}`,
-            () => this._syncTimers(true),
+            () => this._onDurationsChanged(),
             `changed::${SHOW_TOGGLE_KEY}`,
-            () => {
-                this.visible = this._settings.get_boolean(SHOW_TOGGLE_KEY);
-            },
+            () => this._updateVisibility(),
             this);
+        Main.sessionMode.connectObject('updated', () => this._updateVisibility(), this);
         this.connect('destroy', () => {
             this._iconActivated = null;
             this._iconDeactivated = null;
@@ -545,18 +547,40 @@ const CaffeineToggle = GObject.registerClass({
         });
 
         // Set menu visibility
-        this.visible = this._settings.get_boolean(SHOW_TOGGLE_KEY);
+        this._updateVisibility();
     }
 
-    _syncTimers(resetDefault) {
+    // Caffeine cannot be switched behind the lock screen
+    _updateVisibility() {
+        this.visible = this._settings.get_boolean(SHOW_TOGGLE_KEY) && !Main.sessionMode.isLocked;
+    }
+
+    _getDurations() {
+        return this._settings.get_value(DURATION_TIMER_LIST).deepUnpack();
+    }
+
+    _onDurationsChanged() {
+        // The signal is also sent when the list is written again unchanged
+        if (JSON.stringify(this._getDurations()) === JSON.stringify(this._durations)) {
+            return;
+        }
+
+        this._syncTimers();
+
+        // The selected duration is gone
+        const selected = this._settings.get_int(TIMER_KEY);
+        if (selected !== 0 && !this._durations.includes(selected)) {
+            this._settings.set_int(TIMER_KEY, 0);
+        }
+    }
+
+    _syncTimers() {
         this._itemsSection.removeAll();
         this._timerItems.clear();
-        // Get duration list and add '0' for the 'infinite' entry (no timer)
-        const durationValues = this._settings.get_value(DURATION_TIMER_LIST).deepUnpack();
-        durationValues.push(0);
+        this._durations = this._getDurations();
 
-        // Create menu timer
-        for (const [index, timer] of durationValues.entries()) {
+        // Create menu timer, with '0' for the 'infinite' entry (no timer)
+        for (const [index, timer] of [...this._durations, 0].entries()) {
             let label = null;
             if (timer === 0) {
                 label = _('Infinite');
@@ -587,9 +611,12 @@ const CaffeineToggle = GObject.registerClass({
             if (!label) {
                 continue;
             }
-            let icon = Gio.ThemedIcon.new(TimerIcons[index]);
-            if (!this._iconTheme.has_icon(TimerIcons[index])) {
-                icon = Gio.icon_new_for_string(`${this._path}${ActionsPath}${TimerIcons[index]}.svg`);
+            const iconName = timer === 0
+                ? InfiniteTimerIcon
+                : TimerIcons[Math.min(index, TimerIcons.length - 1)];
+            let icon = Gio.ThemedIcon.new(iconName);
+            if (!this._iconTheme.has_icon(iconName)) {
+                icon = Gio.icon_new_for_string(`${this._path}${ActionsPath}${iconName}.svg`);
             }
             const item = new PopupMenu.PopupImageMenuItem(label, icon);
             item.connectObject('activate', () => this._checkTimer(timer), this);
@@ -598,12 +625,7 @@ const CaffeineToggle = GObject.registerClass({
         }
 
         // Select active duration
-        if (resetDefault && this._settings.get_int(TIMER_KEY) !== 0) {
-            // Set default duration to 0
-            this._settings.set_int(TIMER_KEY, 0);
-        } else {
-            this._sync();
-        }
+        this._sync();
     }
 
     _sync() {
@@ -616,6 +638,10 @@ const CaffeineToggle = GObject.registerClass({
     }
 
     _checkTimer(timerId) {
+        if (Main.sessionMode.isLocked) {
+            return;
+        }
+
         this._settings.set_int(TIMER_KEY, timerId);
         this.emit('timer-clicked');
     }
@@ -631,13 +657,20 @@ const CaffeineToggle = GObject.registerClass({
 
 const Caffeine = GObject.registerClass(
 class Caffeine extends QuickSettings.SystemIndicator {
+    // Creates only what destroy() can take down before start()
     _init(Me) {
         super._init();
 
         this._appSystem = Shell.AppSystem.get_default();
         this._indicator = this._addIndicator();
         this._settings = Me._settings;
+        this._session = sessionState;
         this._state = false;
+        this._silent = false;
+        this._remaining = null;
+        this._spacing = null;
+        this._inhibitorManager = null;
+        this._positionIdleId = 0;
 
         // Add indicator label for the timer
         this._timerLabel = new St.Label({
@@ -646,6 +679,13 @@ class Caffeine extends QuickSettings.SystemIndicator {
         });
         this._timerLabel.visible = false;
         this.add_child(this._timerLabel);
+
+        // Space the icon and timer from Dash to Panel's status item spacing
+        // while it is active; Dash to Panel leaves marked actors alone.
+        this.add_style_class_name(MANAGED_CLASS);
+        this.connectObject('notify::mapped', () => this._applySpacing(), this);
+        // The icon and timer are paired only while the timer is shown.
+        this._timerLabel.connectObject('notify::visible', () => this._applySpacing(), this);
 
         // Icons
         this._iconActivated = Gio.ThemedIcon.new(EnabledIcon);
@@ -657,53 +697,80 @@ class Caffeine extends QuickSettings.SystemIndicator {
         if (!this._iconTheme.has_icon(DisabledIcon)) {
             this._iconDeactivated = Gio.icon_new_for_string(`${Me.path}${ActionsPath}${DisabledIcon}.svg`);
         }
-        this._indicator.gicon = this._iconDeactivated;
-
-        // Init Timers
-        this._timeOut = null;
-        this._timePrint = null;
-        this._timerEnable = false;
 
         // Show icon
         this._manageShowIndicator();
 
         // Quick Settings
         this._caffeineToggle = new CaffeineToggle(Me);
-
         this.quickSettingsItems.push(this._caffeineToggle);
-        this._updateTimerSubtitle();
 
-        this._caffeineToggle.connectObject('clicked', () => this._handleToggleClick(), this);
-        this._caffeineToggle.connectObject('timer-clicked', () => this._forceToggleClick(), this);
+        // Timer of the manual state
+        this._countdown = new Countdown(this._session,
+            (seconds) => this._onTimerTick(seconds),
+            () => this._onTimerEnd());
+    }
 
-        // Bind settings signals
+    start() {
+        this._spacing = new PanelSpacing(Main.extensionManager, () => this._applySpacing());
+        this._applySpacing();
+
+        this._caffeineToggle.connectObject(
+            'clicked', () => this._handleUserToggle(),
+            'timer-clicked', () => this._setUserEnabled(true), this);
+        this._connectSettings();
+        this._connectScroll();
+        this._addToPanel();
+
+        // GNOME Shell also disables and enables this extension on its own, for
+        // example when another extension is disabled. The manual state and the
+        // timer continue then; a new session starts from the saved state.
+        const resumed = this._session.started;
+        if (!resumed) {
+            this._session.started = true;
+            this._session.userEnabled = this._settings.get_boolean(RESTORE_KEY) &&
+                this._settings.get_boolean(USER_ENABLED_KEY);
+        }
+
+        this._inhibitorManager = new InhibitorManager(this._settings, this._session);
+        this._inhibitorManager.connectObject('update', () => this._inhibitorUpdated(), this);
+        if (resumed) {
+            this._countdown.resume();
+        } else if (this._session.userEnabled) {
+            this._startTimer();
+        }
+
+        this._silent = resumed;
+        this._inhibitorManager.start();
+        this._inhibitorUpdated();
+        this._silent = false;
+        this._writeBoolean(USER_ENABLED_KEY, this._session.userEnabled);
+
+        // Connect command line toggle
+        this._settings.connectObject(
+            `changed::${CLI_TOGGLE_KEY}`,
+            () => this._commandStateChanged(),
+            this);
+    }
+
+    _connectSettings() {
         this._settings.connectObject(
             `changed::${TIMER_KEY}`,
-            () => this._startTimer(),
+            () => this._onDurationSelected(),
             `changed::${SHOW_TIMER_KEY}`,
-            () => this._showIndicatorLabel(),
+            () => this._updateTimerDisplay(),
             `changed::${INDICATOR_POSITION}`,
             () => this._updateIndicatorPosition(),
             `changed::${SHOW_INDICATOR_KEY}`,
             () => {
+                this._updateTimerDisplay();
                 this._manageShowIndicator();
-                this._showIndicatorLabel();
             },
             this);
+    }
 
-        if (ShellVersion >= 46) {
-            QuickSettingsMenu._indicators.connectObject(
-                'child-added', () => this._updateMaxPosition(),
-                'child-removed', () => this._updateMaxPosition(),
-                this);
-        } else {
-            QuickSettingsMenu._indicators.connectObject(
-                'actor-added', () => this._updateMaxPosition(),
-                'actor-removed', () => this._updateMaxPosition(),
-                this);
-        }
-
-        // Change user state on icon scroll event
+    // Change user state on icon scroll event
+    _connectScroll() {
         this._indicator.reactive = true;
         if (ShellVersion >= 51) {
             const scrollController = new Clutter.ScrollController({
@@ -718,207 +785,201 @@ class Caffeine extends QuickSettings.SystemIndicator {
             this._indicator.connectObject('scroll-event',
                 (_actor, event) => this._handleScrollEvent(event), this);
         }
+    }
 
-        // Init position and index of indicator icon
-        this.indicatorPosition = this._settings.get_int(INDICATOR_POSITION);
-        this.indicatorIndex = this._settings.get_int(INDICATOR_INDEX);
-        this.lastIndicatorPosition = this.indicatorPosition;
-
-        // Add indicator and toggle
+    // Add indicator and toggle
+    _addToPanel() {
         QuickSettingsMenu.addExternalIndicator(this);
-        if (ShellVersion >= 46) {
-            QuickSettingsMenu._indicators.remove_child(this);
-        } else {
-            QuickSettingsMenu._indicators.remove_actor(this);
-        }
-        QuickSettingsMenu._indicators.insert_child_at_index(this, this.indicatorIndex);
+        this._indicatorPosition = this._settings.get_int(INDICATOR_POSITION);
+        this._applyIndicatorIndex();
+        this._updateMaxPosition();
 
-        // Setup inhibitor manager
-        this._inhibitorManager = new InhibitorManager(this._settings);
-        this._inhibitorManager.connectObject('update', () => this._inhibitorUpdated(), this);
-
-        // Set manager user state and restore user state, if required
-        if (this._settings.get_boolean(USER_ENABLED_KEY) &&
-            this._settings.get_boolean(RESTORE_KEY)) {
-            // Restore Caffeine as enabled (fake a user click)
-            this._forceToggleClick();
-        }
-
-        // Connect command line toggle
-        this._settings.set_boolean(CLI_TOGGLE_KEY, this._state);
-        this._settings.connectObject(
-            `changed::${CLI_TOGGLE_KEY}`,
-            () => this._commandStateChanged(),
+        // Other indicators are added and removed in groups, and at login in
+        // any order. Return to the saved place after each group.
+        const [added, removed] = ShellVersion >= 46
+            ? ['child-added', 'child-removed']
+            : ['actor-added', 'actor-removed'];
+        QuickSettingsMenu._indicators.connectObject(
+            added, () => this._queuePositionUpdate(),
+            removed, () => this._queuePositionUpdate(),
             this);
     }
 
+    _applySpacing() {
+        if (!this._spacing) {
+            return;
+        }
+        applySpacing(
+            {
+                items: [this._indicator, this._timerLabel],
+                boxes: [this],
+                pairs: [[this._indicator, this._timerLabel]]
+            },
+            this._spacing.padding,
+            isInVerticalPanel(this)
+        );
+    }
+
+    // Every write wakes the settings service, also when nothing changes
+    _writeBoolean(key, value) {
+        if (this._settings.get_boolean(key) !== value) {
+            this._settings.set_boolean(key, value);
+        }
+    }
+
+    _writeInt(key, value) {
+        if (this._settings.get_int(key) !== value) {
+            this._settings.set_int(key, value);
+        }
+    }
+
     _commandStateChanged() {
-        const commandState = this._settings.get_boolean(CLI_TOGGLE_KEY);
-        if (commandState === this._state) {
+        if (this._settings.get_boolean(CLI_TOGGLE_KEY) === this._state) {
             return;
         }
 
         this._handleToggleClick();
+        // The key keeps showing the state when it did not change
+        this._writeBoolean(CLI_TOGGLE_KEY, this._state);
     }
 
-    _forceToggleClick() {
-        this._state = false;
-        this._handleToggleClick();
+    // A click, scroll or shortcut, which the lock screen does not accept
+    _handleUserToggle() {
+        if (!Main.sessionMode.isLocked) {
+            this._handleToggleClick();
+        }
     }
 
     _handleToggleClick() {
-        // Pass the new user state to the inhibitor manager, causes state to invert
-        this._inhibitorManager.setUserEnabled(!this._state);
-        this._settings.set_boolean(USER_ENABLED_KEY, this._state);
-
-        if (this._state) {
-            // Enable timer when toggled on and duration is set
-            if (this._settings.get_int(TIMER_KEY) !== 0 && !this._timerEnable) {
-                this._startTimer();
-            }
-        } else {
-            // Enable timer when toggled off
-            this._removeTimer();
-        }
-
-        this._updateTimerSubtitle();
-        this._updateMaxPosition();
+        this._setUserEnabled(!this._state);
     }
 
-    _incrementIndicatorPosIndex() {
-        if (this.lastIndicatorPosition < this.indicatorPosition) {
-            this.indicatorIndex += 1;
+    _setUserEnabled(enabled) {
+        if (enabled) {
+            // Enable timer when toggled on and duration is set
+            this._startTimer();
         } else {
-            this.indicatorIndex -= 1;
+            this._countdown.stop();
         }
+
+        this._inhibitorManager.setUserEnabled(enabled);
+        this._writeBoolean(USER_ENABLED_KEY, enabled);
+        this._updateTimerDisplay();
+    }
+
+    _startTimer() {
+        const duration = this._settings.get_int(TIMER_KEY);
+        if (duration > 0) {
+            this._countdown.start(duration);
+        } else {
+            this._countdown.stop();
+        }
+    }
+
+    _onTimerTick(seconds) {
+        this._remaining = seconds;
+        this._updateTimerDisplay();
+    }
+
+    // Fullscreen, media players and applications can keep Caffeine active
+    _onTimerEnd() {
+        this._inhibitorManager.setUserEnabled(false, false);
+        this._writeBoolean(USER_ENABLED_KEY, false);
+        this._updateTimerDisplay();
+    }
+
+    _onDurationSelected() {
+        // The signal is also sent when the same duration is written again
+        const duration = this._settings.get_int(TIMER_KEY);
+        if (this._session.userEnabled && duration !== this._countdown.duration) {
+            this._startTimer();
+        }
+        this._updateTimerDisplay();
+    }
+
+    _isOnPanel(indicator) {
+        return indicator !== this && indicator.is_visible();
     }
 
     _updateMaxPosition() {
-        let pos = -1;
+        // Count the other visible items in the status area
         const indicators = QuickSettingsMenu._indicators.get_children();
+        this._writeInt(INDICATOR_POS_MAX,
+            indicators.filter((indicator) => this._isOnPanel(indicator)).length);
+    }
 
-        // Count visible items in the status area
-        indicators.forEach((indicator) => {
-            if (indicator.is_visible()) {
-                pos += 1;
+    // The place in the status area for a position among the visible indicators
+    _findIndicatorIndex(position) {
+        if (position <= 0) {
+            return Math.max(position, -1);
+        }
+
+        const others = QuickSettingsMenu._indicators.get_children()
+            .filter((indicator) => indicator !== this);
+        let visible = 0;
+        for (const [index, indicator] of others.entries()) {
+            if (this._isOnPanel(indicator)) {
+                visible += 1;
             }
-        });
-
-        this._settings.set_int(INDICATOR_POS_MAX, pos);
+            if (visible === position) {
+                return index + 1;
+            }
+        }
+        return -1;
     }
 
     _updateIndicatorPosition() {
         const newPosition = this._settings.get_int(INDICATOR_POSITION);
-
-        if (this.indicatorPosition !== newPosition) {
-            this.indicatorPosition = newPosition;
-            this._incrementIndicatorPosIndex();
-
-            // Skip invisible indicator
-            let targetIndicator =
-                QuickSettingsMenu._indicators.get_child_at_index(this.indicatorIndex);
-            const maxIndex = QuickSettingsMenu._indicators.get_n_children();
-            while (this.indicatorIndex < maxIndex && !targetIndicator.is_visible() &&
-                   this.indicatorIndex > -1) {
-                this._incrementIndicatorPosIndex();
-                targetIndicator =
-                    QuickSettingsMenu._indicators.get_child_at_index(this.indicatorIndex);
-            }
-
-            // Always reset index to 0 on position 0
-            if (this.indicatorPosition === 0) {
-                this.indicatorIndex = 0;
-            }
-
-            // Update last position
-            this.lastIndicatorPosition = newPosition;
-
-            // Update indicator index
-            if (ShellVersion >= 46) {
-                QuickSettingsMenu._indicators.remove_child(this);
-            } else {
-                QuickSettingsMenu._indicators.remove_actor(this);
-            }
-            QuickSettingsMenu._indicators.insert_child_at_index(this, this.indicatorIndex);
-            this._settings.set_int(INDICATOR_INDEX, this.indicatorIndex);
+        if (this._indicatorPosition !== newPosition) {
+            this._indicatorPosition = newPosition;
+            this._writeInt(INDICATOR_INDEX, this._findIndicatorIndex(newPosition));
+            this._applyIndicatorIndex();
         }
         this._updateMaxPosition();
     }
 
-    _showIndicatorLabel() {
-        if (this._settings.get_boolean(SHOW_TIMER_KEY) &&
-           (this._settings.get_enum(SHOW_INDICATOR_KEY) !== ShowIndicator.NEVER) &&
-            this._timerEnable) {
-            this._timerLabel.visible = true;
-        } else {
-            this._timerLabel.visible = false;
-        }
+    // Move to the saved place, or to the end when it is negative or too high
+    _applyIndicatorIndex() {
+        const indicators = QuickSettingsMenu._indicators;
+        const last = indicators.get_n_children() - 1;
+        const index = this._settings.get_int(INDICATOR_INDEX);
+        indicators.set_child_at_index(this, index < 0 ? last : Math.min(index, last));
     }
 
-    _startTimer() {
-        // Reset timer
-        this._removeTimer();
-        this._timerEnable = true;
-
-        // Get duration
-        const timerDelay = this._settings.get_int(TIMER_KEY);
-
-        // Execute Timer only if duration isn't set on infinite time
-        if (timerDelay !== 0) {
-            let secondLeft = timerDelay;
-            this._showIndicatorLabel();
-            this._printTimer(secondLeft);
-            this._timePrint = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 1000, () => {
-                secondLeft -= 1;
-                this._printTimer(secondLeft);
-                return GLib.SOURCE_CONTINUE;
-            });
-
-            this._timeOut = GLib.timeout_add(GLib.PRIORITY_DEFAULT, timerDelay * 1000, () => {
-                // Disable Caffeine when timer ended
-                this._removeTimer();
-                if (this._state) {
-                    this._handleToggleClick();
-                }
-                return GLib.SOURCE_REMOVE;
-            });
+    _queuePositionUpdate() {
+        if (this._positionIdleId !== 0) {
+            return;
         }
+
+        this._positionIdleId = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+            this._positionIdleId = 0;
+            this._applyIndicatorIndex();
+            this._updateMaxPosition();
+            return GLib.SOURCE_REMOVE;
+        });
+        GLib.Source.set_name_by_id(this._positionIdleId, '[caffeine] indicator position');
     }
 
     _printTimer(seconds) {
         const hours = Math.floor(seconds / 3600).toString().padStart(2, '0');
         const min = Math.floor((seconds % 3600) / 60).toString().padStart(2, '0');
         const sec = Math.floor(seconds % 60).toString().padStart(2, '0');
-        // Print Timer in system Indicator and Toggle menu subLabel
-        if (hours !== '00') {
-            this._updateLabelTimer(hours + ':' + min + ':' + sec);
-        } else {
-            this._updateLabelTimer(min + ':' + sec);
-        }
+        return hours !== '00' ? `${hours}:${min}:${sec}` : `${min}:${sec}`;
     }
 
-    _removeTimer() {
-        // End timer
-        this._timerEnable = false;
+    // Show the remaining time in the system indicator and the toggle
+    _updateTimerDisplay() {
+        const isRunning = this._state && this._countdown.running;
+        const text = isRunning ? this._printTimer(this._remaining) : null;
 
-        // Flush and hide timer label
-        this._updateLabelTimer(null);
-        this._timerLabel.visible = false;
-
-        // Remove timer
-        if ((this._timeOut !== null) || (this._timePrint !== null)) {
-            GLib.Source.remove(this._timeOut);
-            GLib.Source.remove(this._timePrint);
-            this._timeOut = null;
-            this._timePrint = null;
-        }
-    }
-
-    _updateLabelTimer(text) {
-        this._timerLabel.text = text;
+        this._timerLabel.text = text ?? '';
+        this._timerLabel.visible = isRunning &&
+            this._settings.get_boolean(SHOW_TIMER_KEY) &&
+            this._settings.get_enum(SHOW_INDICATOR_KEY) !== ShowIndicator.NEVER;
         this._caffeineToggle.menu.setHeader(this._caffeineToggle.finalTimerMenuIcon,
             _('Caffeine Timer'), text);
-        this._caffeineToggle.subtitle = text;
+        this._caffeineToggle.subtitle = text ??
+            (this._state ? this._getAppSubtitle() : this._getDurationSubtitle());
     }
 
     _handleScrollController(_controller, _sprite, _source, _dx, dy) {
@@ -945,25 +1006,23 @@ class Caffeine extends QuickSettings.SystemIndicator {
             }
         }
 
-        this._handleScrollDirection(scrollDirection);
+        switch (scrollDirection) {
+        case Clutter.ScrollDirection.UP:
+        case Clutter.ScrollDirection.DOWN:
+            this._handleScrollDirection(scrollDirection);
+            return Clutter.EVENT_STOP;
+        case Clutter.ScrollDirection.SMOOTH:
+            // The panel would change the volume or the workspace with it
+            return Clutter.EVENT_STOP;
+        default:
+            return Clutter.EVENT_PROPAGATE;
+        }
     }
 
     _handleScrollDirection(scrollDirection) {
-        switch (scrollDirection) {
-        case Clutter.ScrollDirection.UP:
-            if (!this._state) {
-                // User state on - UP
-                this._handleToggleClick();
-            }
-            break;
-        case Clutter.ScrollDirection.DOWN:
-            if (this._state) {
-                // Stop timer
-                this._removeTimer();
-                // User state off - DOWN
-                this._handleToggleClick();
-            }
-            break;
+        // User state on - UP, off - DOWN
+        if (this._state === (scrollDirection === Clutter.ScrollDirection.DOWN)) {
+            this._handleUserToggle();
         }
     }
 
@@ -973,15 +1032,14 @@ class Caffeine extends QuickSettings.SystemIndicator {
         this._state = this._inhibitorManager.getInhibitState();
 
         // Sync command state
-        this._settings.set_boolean(CLI_TOGGLE_KEY, this._state);
+        this._writeBoolean(CLI_TOGGLE_KEY, this._state);
 
-        // Update the visual state and subtitle
+        // Update the visual state
         this._caffeineToggle.checked = this._state;
         this._caffeineToggle.updateIcon();
-        this._updateAppSubtitle(this._inhibitorManager.getInhibitApp());
 
         // Send an OSD notification, if enabled and state changed
-        if (this._state !== oldState) {
+        if (this._state !== oldState && !this._silent) {
             if (this._settings.get_boolean(SHOW_NOTIFICATIONS_KEY) &&
                 !this._inhibitorManager.isFullscreen()) {
                 this._sendOSDNotification(this._state);
@@ -989,10 +1047,15 @@ class Caffeine extends QuickSettings.SystemIndicator {
         }
 
         // Update indicator, icon and subtitle
+        this._updateTimerDisplay();
         this._manageShowIndicator();
-        this._updateTimerSubtitle();
+        if (this._state !== oldState) {
+            this._updateMaxPosition();
+        }
     }
 
+    // Call this after hiding the timer: the indicator only hides itself together
+    // with its last visible icon
     _manageShowIndicator() {
         if (this._state) {
             this._indicator.visible = this._settings.get_enum(SHOW_INDICATOR_KEY) !== ShowIndicator.NEVER;
@@ -1011,113 +1074,105 @@ class Caffeine extends QuickSettings.SystemIndicator {
             icon = this._iconDeactivated;
         }
 
-        if (this._inhibitorManager.isNightLightManaged()) {
-            if (state) {
-                message = message + '. ' + _('Night Light paused');
-            } else {
-                message = message + '. ' + _('Night Light resumed');
-            }
+        switch (this._inhibitorManager.getNightLightChange()) {
+        case 'paused':
+            message = message + '. ' + _('Night Light paused');
+            break;
+        case 'resumed':
+            message = message + '. ' + _('Night Light resumed');
+            break;
         }
 
-        if (ShellVersion >= 49) {
-            Main.osdWindowManager.showAll(icon, message, null, null);
-        } else {
-            Main.osdWindowManager.show(-1, icon, message, null, null);
-        }
+        showOsd(icon, message);
     }
 
-    // Add the name of the app as subtitle
-    _updateAppSubtitle(appId) {
-        if (appId === null) {
-            this._caffeineToggle.subtitle = null;
-            return;
-        }
-
-        const app = this._appSystem.lookup_app(appId);
-        if (app === null) {
-            this._caffeineToggle.subtitle = null;
-            return;
-        }
-
-        this._caffeineToggle.subtitle = app.get_name();
+    // The name of the app that keeps Caffeine active
+    _getAppSubtitle() {
+        const appId = this._inhibitorManager.getInhibitApp();
+        return appId === null
+            ? null
+            : this._appSystem.lookup_app(appId)?.get_name() ?? null;
     }
 
-    // Add the timer duration selected as subtitle
-    _updateTimerSubtitle() {
-        if (!this._state) {
-            const timerDuration = this._settings.get_int(TIMER_KEY);
-            const hours = Math.floor(timerDuration / 3600);
-            const min = Math.floor((timerDuration % 3600) / 60);
-            let timeLabel = '';
-            switch (hours) {
-            case 0:
-                break;
-            case 1:
-                timeLabel = hours + _(' hour ');
-                break;
-            default:
-                timeLabel = hours + _(' hours ');
-                break;
-            }
-            switch (min) {
-            case 0:
-                break;
-            case 1:
-                timeLabel += min + _(' minute ');
-                break;
-            default:
-                timeLabel += min + _(' minutes ');
-                break;
-            }
-            this._caffeineToggle.subtitle = timerDuration !== 0
-                ? timeLabel
-                : null;
+    // The timer duration selected
+    _getDurationSubtitle() {
+        const timerDuration = this._settings.get_int(TIMER_KEY);
+        if (timerDuration === 0) {
+            return null;
         }
+
+        const hours = Math.floor(timerDuration / 3600);
+        const min = Math.floor((timerDuration % 3600) / 60);
+        let timeLabel = '';
+        switch (hours) {
+        case 0:
+            break;
+        case 1:
+            timeLabel = hours + _(' hour ');
+            break;
+        default:
+            timeLabel = hours + _(' hours ');
+            break;
+        }
+        switch (min) {
+        case 0:
+            break;
+        case 1:
+            timeLabel += min + _(' minute ');
+            break;
+        default:
+            timeLabel += min + _(' minutes ');
+            break;
+        }
+        return timeLabel;
     }
 
+    // Also cleans up after a start() that failed halfway
     destroy() {
+        if (this._positionIdleId !== 0) {
+            GLib.Source.remove(this._positionIdleId);
+            this._positionIdleId = 0;
+        }
+        QuickSettingsMenu._indicators.disconnectObject(this);
+        this._settings.disconnectObject(this);
+
+        this._countdown.destroy();
+        this._inhibitorManager?.destroy();
+        this._spacing?.destroy();
+        this._spacing = null;
+
         // Remove ToggleMenu
         this.quickSettingsItems.forEach((item) => item.destroy());
 
-        // Disconnect from signals
-        if (this._timeOut) {
-            GLib.Source.remove(this._timeOut);
-            this._timeOut = null;
-        }
-        if (this._timePrint) {
-            GLib.Source.remove(this._timePrint);
-            this._timePrint = null;
-        }
-
-        MprisPlayer.Destroy();
-        this._inhibitorManager.destroy();
-        this._inhibitorManager = null;
-
-        this._settings = null;
         super.destroy();
     }
 });
 
 export default class CaffeineExtension extends Extension {
     enable() {
-        this._settings = this.getSettings();
-        this._caffeineIndicator = new Caffeine(this);
+        try {
+            this._settings = this.getSettings();
+            this._caffeineIndicator = new Caffeine(this);
+            this._caffeineIndicator.start();
 
-        // Register shortcut
-        Main.wm.addKeybinding(TOGGLE_SHORTCUT, this._settings,
-            Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
-            Shell.ActionMode.ALL, () => {
-                this._caffeineIndicator._handleToggleClick();
-            });
+            // Register shortcut
+            Main.wm.addKeybinding(TOGGLE_SHORTCUT, this._settings,
+                Meta.KeyBindingFlags.IGNORE_AUTOREPEAT,
+                Shell.ActionMode.ALL, () => this._caffeineIndicator?._handleUserToggle());
+        } catch (error) {
+            // GNOME Shell does not call disable() for a failed extension
+            this.disable();
+            throw error;
+        }
     }
 
     disable() {
-        this._caffeineIndicator.destroy();
-        this._caffeineIndicator = null;
-        this._settings = null;
-
         // Unregister shortcut
         Main.wm.removeKeybinding(TOGGLE_SHORTCUT);
+
+        this._caffeineIndicator?.destroy();
+        this._caffeineIndicator = null;
+        this._settings = null;
     }
 
     _openPreferences() {

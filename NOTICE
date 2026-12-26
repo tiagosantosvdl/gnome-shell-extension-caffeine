@@ -1,0 +1,17 @@
+Caffeine, modified version
+
+This is a modified version of Caffeine,
+https://github.com/eonpatapon/gnome-shell-extension-caffeine,
+by Jean-Philippe Braun, Pakaoraki, Stuart Hayhurst, contributors and translators.
+
+Modified by Tiago Santos since 2026-10-09, starting from upstream commit
+0c35fdf of 2026-10-08.
+Source files changed from the original carry a line with the date of their first
+change.
+
+The preferences (prefs.js and preferences/, Copyright 2022 Pakaoraki, partly from
+OpenWeather, https://gitlab.com/skrewball/openweather) are licensed under the
+GNU General Public License, version 3 or (at your option) any later version;
+see COPYING.GPL3. The other files are licensed under version 2 or any later
+version; see COPYING. The extension as a whole is therefore distributed under
+version 3 or any later version.

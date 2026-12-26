@@ -1,70 +1,93 @@
-# gnome-shell-extension-caffeine
+# Caffeine (modified version)
 
-[<img src="https://github.com/eonpatapon/gnome-shell-extension-caffeine/raw/master/resources/get_it_on_gnome_extensions.png" height="100" align="right">](https://extensions.gnome.org/extension/517/caffeine/)
+[![GNOME 45–51](https://img.shields.io/badge/GNOME-45--51-blue.svg)](caffeine@patapon.info/metadata.json)
+[![License: GPL v3 or later](https://img.shields.io/badge/License-GPLv3%2B-blue.svg)](COPYING.GPL3)
 
-[![License](https://img.shields.io/github/license/eonpatapon/gnome-shell-extension-caffeine)](https://github.com/eonpatapon/gnome-shell-extension-caffeine/blob/master/LICENSE)
-[![GitHub release (latest by date)](https://img.shields.io/github/v/tag/eonpatapon/gnome-shell-extension-caffeine)](https://github.com/eonpatapon/gnome-shell-extension-caffeine/releases/latest)
+A modified version of [Caffeine](https://github.com/eonpatapon/gnome-shell-extension-caffeine), a GNOME Shell extension
+that keeps the computer from suspending and the screen from switching off.
 
-Enable / disable auto suspend with quick setting toggle.
+![Caffeine in Quick Settings](screenshots/screenshot.png)
 
-![Quick Toggle Caffeine](screenshots/screenshot.png)
+This repository is a published copy. It takes no issues or contributions.
 
-## Version
+## What is different
 
-This extension supports GNOME Shell `3.4` -> `51`
+- The automatic screen lock keeps working while Caffeine keeps the screen on. A warning is shown 10 seconds before the
+  screen locks. This is always on and follows the system's lock settings.
+- The screen can switch off while it is locked; the computer stays on.
+- Caffeine cannot be switched with its button, indicator or shortcut while the screen is locked.
+- The state and the timer continue when GNOME Shell restarts the extension, for example because another extension was
+  switched off.
+- The timer also counts the time that the computer was suspended.
+- An application that registers a very large number of media players cannot freeze the desktop.
 
-|Branch                   |Version|Compatible GNOME version|
-|-------------------------|:-----:|------------------------|
-| master                  |    61 | GNOME 45 -> 51         |
-| gnome-shell-43-44       |    51 | GNOME 43 -> 44         |
-| gnome-shell-40-42       |    42 | GNOME 40 -> 42         |
-| gnome-shell-3.36-3.38   |    37 | GNOME 3.36 -> 3.38     |
-| gnome-shell-3.32-3.34   |    33 | GNOME 3.32 -> 3.34     |
-| gnome-shell-3.10-3.30   |     - | GNOME 3.10 -> 3.30     |
-| gnome-shell-before-3.10 |     - | GNOME 3.4 -> 3.8       |
+## Installation
 
-## Installation from source
+Download the package and `SHA256SUMS` from the
+[latest release](https://github.com/tiagosantosvdl/gnome-shell-extension-caffeine/releases/latest), and check it with
+`sha256sum --check --ignore-missing SHA256SUMS`.
 
-```bash
-make build
-make install
+- **Debian and Ubuntu:** `sudo apt install ./gnome-shell-extension-caffeine-tiagosantosvdl_<version>_all.deb`
+- **Other distributions:** run
+  `gnome-extensions install gnome-shell-extension-caffeine-tiagosantosvdl_<version>.zip`
+
+This version uses the settings of the original Caffeine, so disable the original first. Log out and back in, then run:
+
+```sh
+gnome-extensions disable caffeine@patapon.info
+gnome-extensions enable caffeine@tiagosantosvdl.github.io
 ```
 
-- Restart the shell
-- Enable the extension
+## Use
 
-## Screenshots & features
+Switch Caffeine on and off in Quick Settings, with a keyboard shortcut, or by scrolling on its indicator (set
+**Show status indicator in top panel** to **Always**). A timer switches it off again.
 
-### Scroll indicator icon
+![Timer off](screenshots/screenshot-timer-off.png)![Timer on](screenshots/screenshot-timer-on.png)
 
-![Screenshot](screenshots/screenshot-scroll-up.png)![Screenshot](screenshots/screenshot-scroll-down.png)
+In the settings you can also let it switch on by itself for chosen applications, fullscreen windows or media playback, and
+choose what happens to screen blanking and Night Light:
 
-You can scroll on the indicator icon to enable / disable auto suspend:
+```sh
+gnome-extensions prefs caffeine@tiagosantosvdl.github.io
+```
 
-- Scroll up -> Filled cup: Caffeine enabled
-- Scroll down -> Empty cup: Caffeine disabled
+![Settings](screenshots/screenshot-prefs.png)
 
-__Note__: the option "Show status indicator" must be set on "always" (see below).
+### Command line
 
-### Notifications
+```sh
+schemas=/usr/share/gnome-shell/extensions/caffeine@tiagosantosvdl.github.io/schemas
+gsettings --schemadir "$schemas" get org.gnome.shell.extensions.caffeine cli-toggle
+gsettings --schemadir "$schemas" set org.gnome.shell.extensions.caffeine cli-toggle true
+```
 
-![Screenshot](screenshots/screenshot-notification-enable.png)
-![Screenshot](screenshots/screenshot-notification-disable.png)
+When the extension was installed from the `.zip`, the folder is
+`~/.local/share/gnome-shell/extensions/caffeine@tiagosantosvdl.github.io/schemas`. A chosen application, a fullscreen window
+or media playback can keep Caffeine on after `false`.
 
-### Timer option
+Messages are in the journal:
 
-This option enable Caffeine for a given amount of time (similar to Caffeine in LineageOS).
+```sh
+journalctl --user --boot --grep '[Cc]affeine'
+```
 
-![Screenshot](screenshots/screenshot-timer-off.png)![Screenshot](screenshots/screenshot-timer-on.png)
+## Build from source
 
-### Preferences
+On Debian and Ubuntu:
 
-![Preferences](screenshots/screenshot-prefs.png)
+```sh
+sudo apt install git gettext libglib2.0-bin make python3 dpkg-dev
+git clone https://github.com/tiagosantosvdl/gnome-shell-extension-caffeine.git
+cd gnome-shell-extension-caffeine
+make release
+```
 
-### Command line support
+The packages are written to `dist/`. `make install` installs the extension for your user only.
 
-Query the state:
-- `gsettings --schemadir ~/.local/share/gnome-shell/extensions/caffeine@patapon.info/schemas/ get org.gnome.shell.extensions.caffeine cli-toggle`
+## Credits and license
 
-Enable / disable Caffeine:
-- `gsettings --schemadir ~/.local/share/gnome-shell/extensions/caffeine@patapon.info/schemas/ set org.gnome.shell.extensions.caffeine cli-toggle true`
+Caffeine is by [eonpatapon, contributors and translators](https://github.com/eonpatapon/gnome-shell-extension-caffeine).
+
+Licensed as a whole under [GPL-3.0-or-later](COPYING.GPL3), the license of the settings pages; the other files are
+[GPL-2.0-or-later](COPYING). [NOTICE](NOTICE) lists the authors, the changes and the licenses of the parts.

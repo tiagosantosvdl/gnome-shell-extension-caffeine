@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 import Gio from 'gi://Gio';
 import GObject from 'gi://GObject';
 
@@ -126,7 +127,7 @@ const MprisPlayer = GObject.registerClass({
 
     /**
      * All players with player dbusProxy instance
-     * @type {Map<string, { handlerId: number, playerProxy: DBusMprisPlayerProxy }>}
+     * @type {Map<string, DBusMprisPlayerProxy>}
      */
     _activePlayers = new Map();
 
@@ -136,9 +137,15 @@ const MprisPlayer = GObject.registerClass({
      */
     _connections = new Set();
 
-    _isPlaying = false;
+    /**
+     * Names of the players that are playing. A change updates only the player
+     * it is about: any application can register thousands of names.
+     * @type {Set<string>}
+     */
+    _playing = new Set();
+
     get isPlaying() {
-        return this._isPlaying;
+        return this._playing.size !== 0;
     }
 
     _lastEmittedPlayStatus = false;
@@ -200,40 +207,44 @@ const MprisPlayer = GObject.registerClass({
             Gio.DBus.session,
             dbusName,
             '/org/mpris/MediaPlayer2',
-            (_player) => this._onPlayerChange()
+            (_player) => this._updatePlayer(dbusName, dbusPlayerProxy)
         );
 
-        const handlerId = dbusPlayerProxy.connect(
-            'g-properties-changed',
-            (_player) => this._onPlayerChange()
-        );
+        // When another program takes over the name, the proxy follows it. A new
+        // owner that does not answer changes only the owner.
+        const update = () => this._updatePlayer(dbusName, dbusPlayerProxy);
+        dbusPlayerProxy.connectObject(
+            'g-properties-changed', update,
+            'notify::g-name-owner', update,
+            this);
 
-        this._activePlayers.set(dbusName, {
-            handlerId,
-            playerProxy: dbusPlayerProxy
-        });
+        this._activePlayers.set(dbusName, dbusPlayerProxy);
     }
 
     /**
      * @param {string} dbusName Name in dbus
      */
     _removePlayer(dbusName) {
-        const player = this._activePlayers.get(dbusName);
-        if (!player) {
-            return;
-        }
-        player.playerProxy.disconnect(player.handlerId);
+        this._activePlayers.get(dbusName)?.disconnectObject(this);
         this._activePlayers.delete(dbusName);
+        this._playing.delete(dbusName);
     }
 
-    _onPlayerChange() {
-        let isPlaying = false;
-        for (const player of this._activePlayers.values()) {
-            if (player.playerProxy.PlaybackStatus === 'Playing') {
-                isPlaying = true;
-            }
+    /**
+     * @param {string} dbusName Name in dbus
+     * @param {DBusMprisPlayerProxy} playerProxy Proxy that has news
+     */
+    _updatePlayer(dbusName, playerProxy) {
+        // The player may have left before its proxy was ready
+        if (this._activePlayers.get(dbusName) !== playerProxy) {
+            return;
         }
-        this._isPlaying = isPlaying;
+
+        if (playerProxy.PlaybackStatus === 'Playing') {
+            this._playing.add(dbusName);
+        } else {
+            this._playing.delete(dbusName);
+        }
         this._emitPlayStatus();
     }
 
@@ -252,7 +263,7 @@ const MprisPlayer = GObject.registerClass({
         } else if (oldOwner === '') {
             this._addPlayer(name);
         }
-        this._onPlayerChange();
+        this._emitPlayStatus();
     }
 
     /**
@@ -294,7 +305,8 @@ const MprisPlayer = GObject.registerClass({
             Gio.DBus.session,
             'org.freedesktop.DBus',
             '/org/freedesktop/DBus',
-            (_proxy) => this._onPlayerChange()
+            // Without a callback the call would block
+            () => {}
         );
 
         this._dbusHandlerId = this._dbusProxy.connectSignal(

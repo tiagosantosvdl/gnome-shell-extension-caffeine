@@ -1,3 +1,4 @@
+# Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 # Georgian translation for gnome-shell-extension-caffeine.
 # Copyright (C) 2026 gnome-shell-extension-caffeine's authors.
 # This file is distributed under the same license as the gnome-shell-extension-caffeine package.
@@ -7,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: gnome-shell-extension-caffeine\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2025-11-16 15:11+0100\n"
+"POT-Creation-Date: 2026-12-22 15:49+0100\n"
 "PO-Revision-Date: 2026-03-18 06:58+0100\n"
 "Last-Translator: Ekaterine Papava <papava.e@gtu.ge>\n"
 "Language-Team: Georgian <(nothing)>\n"
@@ -17,95 +18,99 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "X-Generator: Poedit 3.9\n"
 
-#: extension.js:487
+#: extension.js:488
 msgid "Caffeine"
 msgstr "Caffeine"
 
-#: extension.js:512 extension.js:909
+#: extension.js:513 extension.js:979
 msgid "Caffeine Timer"
 msgstr "კოფეინის ტაიმერი"
 
-#: extension.js:520
+#: extension.js:521
 msgid "Settings"
 msgstr "მორგება"
 
-#: extension.js:562
+#: extension.js:585
 msgid "Infinite"
 msgstr "უსასრულო"
 
-#: extension.js:570 extension.js:1033
+#: extension.js:593 extension.js:1110
 msgid " hour "
 msgstr " საათი "
 
-#: extension.js:573 extension.js:1036
+#: extension.js:596 extension.js:1113
 msgid " hours "
 msgstr " საათი "
 
-#: extension.js:580
+#: extension.js:603
 msgid " minute"
 msgstr " წუთი"
 
-#: extension.js:583 preferences/timerPage.js:206
+#: extension.js:606 preferences/timerPage.js:171
 msgid " minutes"
 msgstr " წუთი"
 
-#: extension.js:984
+#: extension.js:1069
 msgid "Caffeine enabled"
 msgstr "Caffeine ჩართულია"
 
-#: extension.js:987
+#: extension.js:1072
 msgid "Caffeine disabled"
 msgstr "Caffeine გამორთულია"
 
-#: extension.js:993
+#: extension.js:1078
 msgid "Night Light paused"
 msgstr "ღამის ფერები შეჩერებულია"
 
-#: extension.js:995
+#: extension.js:1081
 msgid "Night Light resumed"
 msgstr "ღამის ფერები განახლდა"
 
-#: extension.js:1043
+#: extension.js:1120
 msgid " minute "
 msgstr " წუთი "
 
-#: extension.js:1046
+#: extension.js:1123
 msgid " minutes "
 msgstr " წუთი "
 
-#: preferences/appsPage.js:42
+#: lockTimer.js:266
+msgid "Screen locks soon"
+msgstr ""
+
+#: preferences/appsPage.js:43
 msgid "Apps"
 msgstr "აპები"
 
-#: preferences/appsPage.js:53
+#: preferences/appsPage.js:54
 msgid "Trigger mode"
 msgstr "ტრიგერის რეჟიმი"
 
-#: preferences/appsPage.js:58
+#: preferences/appsPage.js:59
 msgid "Running"
 msgstr "გაშვებულია"
 
-#: preferences/appsPage.js:59
+#: preferences/appsPage.js:60
 msgid "Focus"
 msgstr "ფოკუსი"
 
-#: preferences/appsPage.js:60
+#: preferences/appsPage.js:61
 msgid "Active workspace"
 msgstr "აქტიური სამუშაო სივრცე"
 
-#: preferences/appsPage.js:62
+#: preferences/appsPage.js:63
 msgid "Apps trigger Caffeine mode"
 msgstr "აპები, რომლებიც Caffeine-ის რეჟიმს ატრიგერებენ"
 
-#: preferences/appsPage.js:63
+#: preferences/appsPage.js:64
 msgid "Choose the way apps will trigger Caffeine"
 msgstr "აირჩიეთ გზები, რომლითაც აპები Caffeine-ს ატრიგერებენ"
 
-#: preferences/appsPage.js:77
+#: preferences/appsPage.js:78
 msgid "Add"
 msgstr "დამატება"
 
-#: preferences/appsPage.js:81
+#: preferences/appsPage.js:82
 msgid "Apps that trigger Caffeine"
 msgstr "აპები, რომლებიც Caffeine-ს ატრიგერებენ"
 
@@ -241,23 +246,23 @@ msgstr "გასასუფთავებლად გამოიყენ�
 msgid "New accelerator…"
 msgstr "ახალი აქსელერატორი…"
 
-#: preferences/timerPage.js:41
+#: preferences/timerPage.js:43
 msgid "Timer"
 msgstr "წამმზომი"
 
-#: preferences/timerPage.js:51
+#: preferences/timerPage.js:54
 msgid "Preset durations"
 msgstr "წინასწარ დაყენებული ხანგრძლივობა"
 
-#: preferences/timerPage.js:57
+#: preferences/timerPage.js:60
 msgid "Durations"
 msgstr "ხანგრძლივობები"
 
-#: preferences/timerPage.js:98
+#: preferences/timerPage.js:101
 msgid "Custom durations"
 msgstr "მორგებული ხანგრძლივობები"
 
-#: preferences/timerPage.js:106
+#: preferences/timerPage.js:110
 msgid "Short timer"
 msgstr "მოკლე ტაიმერი"
 
@@ -265,19 +270,19 @@ msgstr "მოკლე ტაიმერი"
 msgid "Medium timer"
 msgstr "საშუალო ტაიმერი"
 
-#: preferences/timerPage.js:116
+#: preferences/timerPage.js:112
 msgid "Long timer"
 msgstr "გრძელი ტაიმერი"
 
-#: preferences/timerPage.js:124
+#: preferences/timerPage.js:117
 msgid "Enable custom values"
 msgstr "მორგებული მნიშვნელობების ჩართვა"
 
-#: preferences/timerPage.js:125
+#: preferences/timerPage.js:118
 msgid "Select custom value for each duration"
 msgstr "აირჩიეთ მორგებული მნიშვნელობა თითოეული ხანგრძლივობისთვის"
 
-#: preferences/timerPage.js:203
+#: preferences/timerPage.js:170
 msgid "Set to "
 msgstr "დაყენება მნიშვნელობაზე "
 

@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 /*
    This file is part of Caffeine (gnome-shell-extension-caffeine).
 
@@ -23,6 +24,7 @@ import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
 import GObject from 'gi://GObject';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 
 import { gettext as _ } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
@@ -95,24 +97,7 @@ class CaffeineAppsPage extends Adw.PreferencesPage {
     }
 
     _refreshApps() {
-        const _apps = this._settings.get_strv(this._settingsKey.INHIBIT_APPS);
-
-        // Clear the Apps list
-        this._listApps.length = 0;
-
-        // Update the list & Check if app still exist
-        _apps.forEach((id) => {
-            let appInfo = null;
-            if (ShellVersion >= 49) {
-                appInfo = GioUnix.DesktopAppInfo.new(id);
-            } else {
-                appInfo = Gio.DesktopAppInfo.new(id);
-            }
-
-            if (appInfo) {
-                this._listApps.push(id);
-            }
-        });
+        this._listApps = this._settings.get_strv(this._settingsKey.INHIBIT_APPS);
 
         // Check if the apps list UI needs updating
         if (this._appsListUi !== this._listApps) {
@@ -145,21 +130,25 @@ class CaffeineAppsPage extends Adw.PreferencesPage {
                         vexpand: false
                     });
 
-                    // App info
+                    // App info, null when the app is no longer installed
                     let appInfo = null;
                     if (ShellVersion >= 49) {
                         appInfo = GioUnix.DesktopAppInfo.new(this._listApps[i]);
                     } else {
                         appInfo = Gio.DesktopAppInfo.new(this._listApps[i]);
                     }
+                    const appName = this._listApps[i].replace('.desktop', '');
                     const appIcon = new Gtk.Image({
-                        gicon: appInfo.get_icon(),
+                        gicon: appInfo?.get_icon() ??
+                            Gio.ThemedIcon.new('application-x-executable'),
                         pixel_size: 32
                     });
                     appIcon.get_style_context().add_class('icon-dropshadow');
                     this.apps[i].Row = new Adw.ActionRow({
-                        title: appInfo.get_display_name(),
-                        subtitle: this._listApps[i].replace('.desktop', ''),
+                        // Both are read as markup
+                        title: GLib.markup_escape_text(
+                            appInfo?.get_display_name() ?? appName, -1),
+                        subtitle: GLib.markup_escape_text(appName, -1),
                         activatable: true
                     });
 

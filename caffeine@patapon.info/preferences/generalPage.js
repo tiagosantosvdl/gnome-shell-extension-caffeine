@@ -1,3 +1,4 @@
+// Modified by Tiago Santos since 2026-12-22 (see NOTICE).
 /*
    This file is part of Caffeine (gnome-shell-extension-caffeine).
 
@@ -280,7 +281,9 @@ const ShortcutSettingWidget = class extends Adw.ActionRow {
 
         this.emit('changed', this.shortcut);
         this._settings.set_strv(this._key, [this.shortcut]);
-        this._editor.destroy();
+        // Deleting a shortcut does not open the editor
+        this._editor?.destroy();
+        this._editor = null;
     }
 
     // Functions from https://gitlab.gnome.org/GNOME/gnome-control-center/-/blob/main/panels/keyboard/keyboard-shortcuts.c
